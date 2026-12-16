@@ -1,0 +1,9 @@
+# Never commit magazines, shareable copies or personal settings
+*.pdf
+* flipbook.html
+* animations.json
+
+__pycache__/
+Thumbs.db
+desktop.ini
+.DS_Store

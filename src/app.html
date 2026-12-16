@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LuxFolio Viewer</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgcng9IjIwIiBmaWxsPSIjMmIyMjFjIi8+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTAgMTEuNSkgc2NhbGUoLjgpIj48bWFzayBpZD0ibSIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMCIgeT0iMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiPjxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik0wIDBIMTAwVjEwMEgwWiIvPjxwYXRoIGQ9Ik01MiA4NlYzNkM1NiAyMSA2NyAxMSA4MyA4VjU2QzY4IDYwIDU3IDY5IDUyIDg2WiIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L21hc2s+PHBhdGggZmlsbD0iI2VmZTZkYyIgZD0iTTQ4IDg2QzM4IDc3IDIzIDc0IDYgNzdWMjdDMjMgMjQgMzggMjcgNDggMzZaIi8+PHBhdGggZmlsbD0iI2I4YTk5NCIgbWFzaz0idXJsKCNtKSIgZD0iTTUyIDg2QzYyIDc3IDc3IDc0IDk0IDc3VjI3QzgwIDI1IDY2IDI3IDU2IDMzTDUyIDYwWiIvPjxwYXRoIGZpbGw9IiNkOWEzNWIiIGQ9Ik01MiA4NlYzNkM1NiAyMSA2NyAxMSA4MyA4VjU2QzY4IDYwIDU3IDY5IDUyIDg2WiIvPjwvZz48L3N2Zz4=">
+<style>
+{{STYLE}}</style>
+</head>
+<body>
+<header>
+  <svg aria-hidden="true" width="27" height="24" viewBox="5 7 90 80" style="flex:none"><mask id="lfTop" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><path fill="#fff" d="M0 0H100V100H0Z"/><path d="M52 86V36C56 21 67 11 83 8V56C68 60 57 69 52 86Z" stroke="#000" stroke-width="4" stroke-linejoin="round"/></mask><path fill="#efe6dc" d="M48 86C38 77 23 74 6 77V27C23 24 38 27 48 36Z"/><path fill="#b8a994" mask="url(#lfTop)" d="M52 86C62 77 77 74 94 77V27C80 25 66 27 56 33L52 60Z"/><path fill="#d9a35b" d="M52 86V36C56 21 67 11 83 8V56C68 60 57 69 52 86Z"/></svg><span class="title" id="title">LuxFolio Viewer</span>
+  <span id="docMeta"></span>
+</header>
+
+<div id="main">
+<aside id="thumbs" aria-label="Contents and thumbnails">
+  <div class="head"><span id="sideTitle">Thumbnails</span> <button id="thumbsClose" title="Close" aria-label="Close sidebar">×</button></div>
+  <div id="thumbList"></div>
+  <div id="tocList"></div>
+  <div id="findPane">
+    <input type="search" id="findBox" placeholder="Find a word or phrase" aria-label="Find in this PDF" autocomplete="off" autocorrect="off" spellcheck="false">
+    <div id="findInfo" role="status"></div>
+    <div id="findList"></div>
+  </div>
+</aside>
+<div id="stage">
+  <div id="bookWrap"></div>
+  <div id="drop">
+    <svg aria-hidden="true" width="124" height="110" viewBox="5 7 90 80" style="flex:none"><mask id="lfBig" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><path fill="#fff" d="M0 0H100V100H0Z"/><path d="M52 86V36C56 21 67 11 83 8V56C68 60 57 69 52 86Z" stroke="#000" stroke-width="4" stroke-linejoin="round"/></mask><path fill="#efe6dc" d="M48 86C38 77 23 74 6 77V27C23 24 38 27 48 36Z"/><path fill="#b8a994" mask="url(#lfBig)" d="M52 86C62 77 77 74 94 77V27C80 25 66 27 56 33L52 60Z"/><path fill="#d9a35b" d="M52 86V36C56 21 67 11 83 8V56C68 60 57 69 52 86Z"/></svg>
+    <div class="brand"><h1><svg role="img" aria-label="LuxFolio Viewer" viewBox="0 -14 1010 118" style="display:block;width:min(340px,80vw);height:auto;margin:0 auto"><path fill="#efe6dc" d="M11.1 0V100H67.7V84.9H28V0ZM94.4 74.3V34.3H78.6V76Q78.6 87.7 84.5 94.6Q90.4 101.4 101.4 101.4Q108.3 101.4 113.2 98.5Q118.1 95.6 121.3 89.9V100H136.7V34.3H121.3V74.3Q121.3 78.7 119.4 82Q117.6 85.3 114.3 87.1Q111 89 106.7 89Q100.4 89 97.4 85.1Q94.4 81.3 94.4 74.3ZM194.3 34.3 180 54.9 165.7 34.3H148L171.7 66.1L146.6 100H164.3L180 77.4L195.7 100H213L188 66.1L211.6 34.3ZM234.6 15.1H279.3V0H234.6ZM234.6 54.9H277.9V40.1H234.6ZM224.1 0V100H240.7V0ZM292.3 67.1Q292.3 77.1 296.9 84.9Q301.6 92.7 309.6 97.1Q317.7 101.4 327.7 101.4Q337.9 101.4 345.9 97.1Q353.9 92.7 358.5 84.9Q363.1 77.1 363.1 67.1Q363.1 57 358.5 49.3Q353.9 41.6 345.9 37.2Q337.9 32.9 327.7 32.9Q317.7 32.9 309.6 37.2Q301.6 41.6 296.9 49.3Q292.3 57 292.3 67.1ZM308.1 67.1Q308.1 61 310.7 56.3Q313.3 51.6 317.7 49Q322.1 46.4 327.7 46.4Q333.3 46.4 337.7 49Q342.1 51.6 344.7 56.3Q347.3 61 347.3 67.1Q347.3 73.3 344.7 77.9Q342.1 82.6 337.7 85.2Q333.3 87.9 327.7 87.9Q322.1 87.9 317.7 85.2Q313.3 82.6 310.7 77.9Q308.1 73.3 308.1 67.1ZM377.9 -11.4V100H393.4V-11.4ZM412.4 8.1Q412.4 12 415.4 14.8Q418.3 17.6 422.1 17.6Q426.3 17.6 429.1 14.8Q432 12 432 8.1Q432 4.1 429.1 1.4Q426.3 -1.3 422.1 -1.3Q418.3 -1.3 415.4 1.4Q412.4 4.1 412.4 8.1ZM414.6 34.3V100H429.9V34.3ZM446.1 67.1Q446.1 77.1 450.8 84.9Q455.4 92.7 463.5 97.1Q471.6 101.4 481.6 101.4Q491.7 101.4 499.7 97.1Q507.7 92.7 512.4 84.9Q517 77.1 517 67.1Q517 57 512.4 49.3Q507.7 41.6 499.7 37.2Q491.7 32.9 481.6 32.9Q471.6 32.9 463.5 37.2Q455.4 41.6 450.8 49.3Q446.1 57 446.1 67.1ZM462 67.1Q462 61 464.6 56.3Q467.1 51.6 471.6 49Q476 46.4 481.6 46.4Q487.1 46.4 491.6 49Q496 51.6 498.6 56.3Q501.1 61 501.1 67.1Q501.1 73.3 498.6 77.9Q496 82.6 491.6 85.2Q487.1 87.9 481.6 87.9Q476 87.9 471.6 85.2Q467.1 82.6 464.6 77.9Q462 73.3 462 67.1ZM614 70.3 584.6 0H565.1L614 105.6L663 0H643.4ZM672.6 8.1Q672.6 12 675.5 14.8Q678.4 17.6 682.3 17.6Q686.4 17.6 689.3 14.8Q692.1 12 692.1 8.1Q692.1 4.1 689.3 1.4Q686.4 -1.3 682.3 -1.3Q678.4 -1.3 675.5 1.4Q672.6 4.1 672.6 8.1ZM674.7 34.3V100H690V34.3ZM739.9 101.4Q751.3 101.4 759.4 96.9Q767.6 92.4 772.9 83.6L759.4 78.3Q756.4 83.6 751.7 86.1Q747 88.7 740.6 88.7Q734.6 88.7 730.4 86.1Q726.3 83.6 724.1 78.6Q721.9 73.6 722 66.6Q722 59.4 724.2 54.6Q726.4 49.7 730.5 47.1Q734.6 44.6 740.4 44.6Q745.3 44.6 748.9 46.7Q752.6 48.9 754.6 52.7Q756.7 56.6 756.7 61.9Q756.7 62.9 756.2 64.3Q755.7 65.7 755.3 66.6L760 60H715.6V70.7H773.3Q773.3 70.1 773.4 68.9Q773.4 67.6 773.4 66.4Q773.4 55.9 769.6 48.4Q765.7 40.9 758.4 36.9Q751 32.9 740.6 32.9Q730.1 32.9 722.4 37.1Q714.7 41.3 710.5 49Q706.3 56.7 706.3 67.1Q706.3 77.4 710.4 85.1Q714.6 92.9 722.2 97.1Q729.9 101.4 739.9 101.4ZM778.4 34.3 809.1 104.6 828.9 60.3 849.6 104.6 880.3 34.3H863.4L848 73.6L828.9 29.3L810.6 73.3L795.3 34.3ZM918.7 101.4Q930.1 101.4 938.3 96.9Q946.4 92.4 951.7 83.6L938.3 78.3Q935.3 83.6 930.6 86.1Q925.9 88.7 919.4 88.7Q913.4 88.7 909.3 86.1Q905.1 83.6 902.9 78.6Q900.7 73.6 900.9 66.6Q900.9 59.4 903.1 54.6Q905.3 49.7 909.4 47.1Q913.4 44.6 919.3 44.6Q924.1 44.6 927.8 46.7Q931.4 48.9 933.5 52.7Q935.6 56.6 935.6 61.9Q935.6 62.9 935.1 64.3Q934.6 65.7 934.1 66.6L938.9 60H894.4V70.7H952.1Q952.1 70.1 952.2 68.9Q952.3 67.6 952.3 66.4Q952.3 55.9 948.4 48.4Q944.6 40.9 937.2 36.9Q929.9 32.9 919.4 32.9Q909 32.9 901.3 37.1Q893.6 41.3 889.4 49Q885.1 56.7 885.1 67.1Q885.1 77.4 889.3 85.1Q893.4 92.9 901.1 97.1Q908.7 101.4 918.7 101.4ZM982.4 34.3H967.1V100H982.4ZM1002 50.7 1009.6 37.7Q1007.3 35 1004.1 33.9Q1001 32.7 997.4 32.7Q992.4 32.7 987.8 36.4Q983.1 40 980.2 46.1Q977.3 52.1 977.3 60L982.4 63Q982.4 58.3 983.5 54.8Q984.6 51.3 987 49.3Q989.4 47.3 993.3 47.3Q996.1 47.3 998.1 48.1Q1000 49 1002 50.7Z"/></svg></h1><div class="tagline">Interactive Publications &amp; Flipbooks</div></div>
+    <div class="bindPick" role="group" aria-label="Open as">
+      <button id="pickMag" title="Soft covers that turn like every other page">📰 Magazine</button>
+      <button id="pickBook" title="Stiff covers that swing open like a hardback">📕 Book</button>
+    </div>
+    <div><span id="pickText"></span> Drag and drop one here, or</div>
+    <button id="chooseBtn" class="primary">Choose PDF…</button>
+    <div id="recents" hidden><div class="rh">Recent magazines <label>Size <input type="range" id="coverSize" min="160" max="800" step="20" value="420" aria-label="Cover size"></label><button id="clearLink">Clear history…</button></div><div id="recentList"></div></div>
+    <button id="libClose" title="Back to reading (Esc)">× Back to reading</button>
+    <div class="hint">← → turn pages · Home / End covers · C contents · T thumbnails · S search · Z zoom · P auto-play · F full screen<br>
+      Everything else is under ⚙ Settings.</div>
+  </div>
+  <div id="progress"><div id="progressText">Loading…</div><div class="barOuter"><div class="barInner" id="progressBar"></div></div></div>
+  <button class="navArrow left" id="prevArrow" title="Previous page">‹</button>
+  <button class="navArrow right" id="nextArrow" title="Next page">›</button>
+  <div id="zoomBar" role="group" aria-label="Zoom" hidden>
+    <button id="zoomOut" title="Zoom out (-)" aria-label="Zoom out">−</button>
+    <input type="range" id="zoomRange" min="100" max="400" step="5" value="200" aria-label="Zoom level">
+    <button id="zoomIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
+    <span id="zoomPct">200%</span>
+    <button id="zoomClose" title="Back to full page (Z or Esc)" aria-label="Close zoom">×</button>
+  </div>
+</div>
+</div>
+
+<div id="panel" hidden>
+  <div>
+    <h4>Selected picture</h4>
+    <div id="selNone" class="hint">Click a gold box on the page to choose how that picture moves. Grey boxes are pictures that stay still.</div>
+    <div id="selBox" hidden>
+      <div class="row"><label>Picture</label><span id="selName"></span></div>
+      <div class="row"><label>Effect</label><select id="selEffect"></select></div>
+      <div class="row"><label>Extra delay</label><input type="number" id="selDelay" min="0" max="10" step="0.1" style="width:64px"> <span class="val">s</span></div>
+      <div class="row"><label>Video</label><span id="selVid" class="val" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span></div>
+      <div class="row"><label></label><button id="vidAddBtn">🎬 Replace with video…</button><button id="vidDelBtn">Remove video</button></div>
+      <div class="row" id="vidOpts"><label></label><label class="opt"><input type="checkbox" id="vidSound"> Sound</label><label class="opt"><input type="checkbox" id="vidLoop"> Loop</label></div>
+    </div>
+  </div>
+  <div id="slideCol" hidden>
+    <h4>Slideshow</h4>
+    <div class="row"><label>Images</label><span id="selSlides" class="val"></span></div>
+    <div class="row"><label></label><button id="slAddBtn">🖼 Replace with slideshow…</button><button id="slDelBtn">Remove</button></div>
+    <div id="slOpts">
+      <div class="row"><label>Every</label><input type="number" id="slEvery" min="1" max="30" step="0.5" style="width:64px"> <span class="val">s</span>
+        <select id="slTrans"><option value="slide">Slide</option><option value="fade">Fade</option></select></div>
+      <div class="hint" style="margin:6px 0 2px">Clicking an image turns to page (leave blank for no link):</div>
+      <div id="slideLinks"></div>
+    </div>
+  </div>
+  <div>
+    <h4>All pictures</h4>
+    <div class="row"><label>Default</label><select id="defEffect"></select></div>
+    <div class="row"><label>Speed</label><input type="range" id="speed" min="0.3" max="2.5" step="0.1"><span class="val" id="speedVal"></span></div>
+    <div class="row"><label>Stagger</label><input type="range" id="stagger" min="0" max="1.5" step="0.05"><span class="val" id="staggerVal"></span></div>
+  </div>
+  <div>
+    <h4>Actions</h4>
+    <div class="row"><button id="replayBtn">▶ Replay these pages</button></div>
+    <div class="row"><button id="saveSetBtn">💾 Save settings</button><button id="loadSetBtn">📂 Load settings</button></div>
+    <div class="row"><button id="resetSetBtn">↺ Reset all to default</button></div>
+  </div>
+</div>
+
+<footer>
+  <div class="grp needsBook edit-only"><button id="openBtn" title="Open a PDF or a recent magazine (O)">📂 Open</button></div>
+  <input type="file" id="fileInput" accept="application/pdf,.pdf">
+  <input type="file" id="settingsInput" accept="application/json,.json">
+  <input type="file" id="videoInput" accept="video/mp4,video/webm,video/quicktime,video/*">
+  <input type="file" id="slidesInput" accept="image/*" multiple>
+  <div class="grp needsBook">
+    <button id="tocBtn" title="Show table of contents (C)" aria-label="Table of contents" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><rect x="1" y="2" width="3" height="3" rx=".8"/><rect x="6" y="2" width="11" height="3" rx=".8"/><rect x="1" y="7.5" width="3" height="3" rx=".8"/><rect x="6" y="7.5" width="11" height="3" rx=".8"/><rect x="1" y="13" width="3" height="3" rx=".8"/><rect x="6" y="13" width="11" height="3" rx=".8"/></svg></button>
+    <button id="thumbsBtn" title="Show page thumbnails (T)" aria-label="Page thumbnails" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="7" height="7" rx="1.2"/><rect x="10" y="1" width="7" height="7" rx="1.2"/><rect x="1" y="10" width="7" height="7" rx="1.2"/><rect x="10" y="10" width="7" height="7" rx="1.2"/></svg></button>
+    <button id="findBtn" title="Search this PDF (S or Ctrl+F)" aria-label="Search" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.6" cy="7.6" r="5.4"/><path d="M11.7 11.7 16.5 16.5"/></svg></button>
+  </div>
+  <div class="grp needsBook">
+    <button id="btnFront" title="Front cover (Home)" aria-label="Front cover"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5v11M14 3.5 7.5 9l6.5 5.5z"/></svg></button>
+    <button id="btnPrev" title="Previous (←)" aria-label="Previous page"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 3.5 6 9l5.5 5.5"/></svg></button>
+    <span id="pageInfo"><input id="pageInput" type="number" min="1" title="Type a page number and press Enter" aria-label="Page number"> <span id="pageCount"></span></span>
+    <button id="btnNext" title="Next (→)" aria-label="Next page"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5 12 9l-5.5 5.5"/></svg></button>
+    <button id="btnBack" title="Back cover (End)" aria-label="Back cover"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5v11M4 3.5 10.5 9 4 14.5z"/></svg></button>
+  </div>
+  <div class="grp needsBook">
+    <button id="zoomBtn" title="Zoom in (Z)" aria-label="Zoom" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.6" cy="7.6" r="5.4"/><path d="M11.7 11.7 16.5 16.5"/><path d="M5.4 7.6h4.4M7.6 5.4v4.4"/></svg></button>
+    <button id="autoBtn" title="Turn the pages automatically (P)" aria-pressed="false">▶ Auto-play</button>
+    <button id="soundBtn" title="Page-turn sound" aria-label="Page-turn sound">🔊</button>
+    <button id="fsBtn" title="Full screen (F)" aria-label="Full screen"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5v-4h4M11.5 2.5h4v4M15.5 11.5v4h-4M6.5 15.5h-4v-4"/></svg></button>
+  </div>
+  <div class="grp"><button id="menuBtn" title="Settings" aria-haspopup="true" aria-expanded="false">⚙ Settings</button></div>
+</footer>
+<div id="menu" role="dialog" aria-label="Settings" hidden>
+  <h4>Look</h4>
+  <div class="row edit-only"><span>Style</span><span class="pair"><button data-bind="magazine" title="Soft covers (M switches)">Magazine</button><button data-bind="book" title="Stiff covers (M switches)">Book</button></span></div>
+  <div class="row"><span>Finish</span><span class="pair"><button data-fin="glossy" title="G switches">Glossy</button><button data-fin="matte" title="G switches">Matte</button></span></div>
+  <h4>Auto-play</h4>
+  <div class="row"><span>Turn the page every</span><span><input type="number" id="autoEvery" min="2" max="120" step="1" style="width:58px" aria-label="Seconds per page"> seconds</span></div>
+  <label class="opt"><input type="checkbox" id="autoLoop"> Start again after the last page</label>
+  <div class="needsBook edit-only">
+    <h4>This PDF</h4>
+    <label class="opt" title="Adds a blank page if needed so the last page always sits alone as the back cover"><input type="checkbox" id="backCover" checked> Last page is the back cover</label>
+    <label class="opt" title="Slide pictures into view as each page opens"><input type="checkbox" id="animOn" checked> Animate pictures</label>
+    <button id="editBtn" class="wide" title="Choose how each picture moves (E)">✨ Edit animations</button>
+    <button id="shareBtn" class="wide" title="Save one HTML file with this PDF and its animations built in. Nothing from your history goes into it.">🔗 Save shareable copy</button>
+  </div>
+  <div class="edit-only">
+    <h4>Privacy</h4>
+    <label class="opt"><input type="checkbox" id="rememberOn"> <span>Remember recent magazines and my place<br><small style="color:var(--muted)">Turning this off clears them too</small></span></label>
+    <button id="clearBtn" class="wide">🧹 Clear history…</button>
+  </div>
+  <div class="hint" style="text-align:center;margin-top:14px">LuxFolio Viewer {{VERSION}}</div>
+</div>
+<dialog id="clearDlg" aria-labelledby="clearHd">
+  <h3 id="clearHd">Clear history</h3>
+  <label><input type="checkbox" id="clrHist"> <span>Viewing history<small>Recent magazines, their covers, and the page you reached in each PDF.</small></span></label>
+  <label><input type="checkbox" id="clrWork"> <span>Animations, videos and slideshows<small>Everything you've set up for your PDFs in this browser, along with the names of those PDFs. Includes older versions of the viewer. This can't be undone.</small></span></label>
+  <label><input type="checkbox" id="clrPrefs"> <span>Viewer preferences<small>Style, finish, sound and auto-play go back to normal.</small></span></label>
+  <p>Searches are never saved. Your PDF files are not touched.</p>
+  <div class="end"><button id="clrCancel">Cancel</button><button id="clrGo" class="primary">Clear</button></div>
+</dialog>
+<div id="toast"></div>
+<script>{{PDFJS}}</script>
+<script>{{PAGEFLIP}}</script>
+<script id="pdfworker" type="text/x-worker">{{PDFJS_WORKER}}</script>
+<script>{{APP_JS}}</script>
+</body>
+</html>

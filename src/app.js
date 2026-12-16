@@ -1,0 +1,1397 @@
+
+(() => {
+'use strict';
+// Snapshot of this file, taken before anything changes, so a shareable copy can be written later.
+// Anything a browser extension has slipped into the page is left out.
+const SOURCE = (() => {
+  const d = document.documentElement.cloneNode(true), ours = /^(main|panel|menu|clearDlg|toast|pdfworker|embedded)$/;
+  for (const a of [...d.attributes]) if (a.name !== 'lang') d.removeAttribute(a.name);
+  for (const c of [...d.children]) if (!/^(HEAD|BODY)$/.test(c.tagName)) c.remove();
+  const body = d.querySelector('body'); for (const a of [...body.attributes]) body.removeAttribute(a.name);
+  let css = 0;
+  for (const c of [...d.querySelector('head').children]) if (!(/^(META|TITLE)$/.test(c.tagName) || (c.tagName === 'LINK' && c.rel === 'icon' && c.href.startsWith('data:image/svg+xml')) || (c.tagName === 'STYLE' && c.textContent.includes('--accent: #d9a35b') && !css++))) c.remove();
+  for (const c of [...body.children]) if (!(ours.test(c.id) || /^(HEADER|FOOTER)$/.test(c.tagName) || (c.tagName === 'SCRIPT' && !c.src && !c.id && !c.attributes.length))) c.remove();
+  return '<!DOCTYPE html>\n' + d.outerHTML;
+})();
+const $ = id => document.getElementById(id);
+pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([$('pdfworker').textContent], { type: 'text/javascript' }));
+let pdfWorker = null;
+try { pdfWorker = new pdfjsLib.PDFWorker({ port: new Worker(pdfjsLib.GlobalWorkerOptions.workerSrc) }); } catch (e) { pdfWorker = null; }
+
+const EFFECTS = { auto: 'Slide in from nearest edge', left: 'Slide in from left', right: 'Slide in from right',
+  top: 'Slide in from top', bottom: 'Slide in from bottom', fade: 'Fade in', zoom: 'Zoom in', none: "Don't animate" };
+const MIN_AREA = 0.012, MAX_AREA = 0.9;   // a "picture" covers 1.2%–90% of the page
+
+let pdf = null, pdfBytes = null, fileName = '', storeKey = '', docTitle = '';
+let shared = false, pageAspect = 0.707, pageW = 0, pageH = 0;
+let flip = null, book = [], renderGen = 0;
+let settings = defaults();
+let editMode = false, selected = null;   // selected = {n, idx}
+
+function defaults() { return { enabled: true, effect: 'auto', duration: 1.0, stagger: 0.25, pics: {} }; }
+const key = (n, i) => n + ':' + i;
+const effectFor = (n, i) => (settings.pics[key(n, i)] || {}).effect || settings.effect;
+const animates = (n, i) => settings.enabled && effectFor(n, i) !== 'none';
+const videoOf = (n, i) => (settings.pics[key(n, i)] || {}).video || null;
+const slidesOf = (n, i) => (settings.pics[key(n, i)] || {}).slides || null;
+const lifted = (n, i) => animates(n, i) || !!videoOf(n, i) || !!slidesOf(n, i);   // drawn on its own layer, not baked into the page
+const slideURLs = new Map();   // picture key -> [image URLs] (not counting the original picture)
+
+// ---------- video clips: kept in the browser's own storage so they survive closing the viewer ----------
+const vidURLs = new Map();   // picture key -> playable URL
+let idbP = null;
+function idb() {
+  if (!idbP) idbP = new Promise((res, rej) => { const r = indexedDB.open('flipbookVideos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('v'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  return idbP;
+}
+async function idbDo(mode, fn) { const db = await idb(); return new Promise((res, rej) => {
+  const tx = db.transaction('v', mode), q = fn(tx.objectStore('v')); tx.oncomplete = () => res(q && q.result); tx.onerror = () => rej(tx.error); }); }
+const vkey = k => storeKey + '|' + k;
+async function videoURL(k) {
+  if (vidURLs.has(k)) return vidURLs.get(k);
+  if (shared) return null;
+  try { const b = await idbDo('readonly', s => s.get(vkey(k))); if (b) { const u = URL.createObjectURL(b); vidURLs.set(k, u); return u; } } catch (e) {}
+  return null;
+}
+function forgetVideoURLs() {
+  vidURLs.forEach(u => URL.revokeObjectURL(u)); vidURLs.clear();
+  slideURLs.forEach(a => a.forEach(u => URL.revokeObjectURL(u))); slideURLs.clear();
+}
+async function slideImageURLs(k, count) {
+  if (slideURLs.has(k)) return slideURLs.get(k);
+  if (shared) return [];
+  const out = [];
+  try { for (let i = 0; i < count; i++) { const b = await idbDo('readonly', s => s.get(vkey(k) + '#s' + i)); if (b) out.push(URL.createObjectURL(b)); } } catch (e) {}
+  slideURLs.set(k, out);
+  return out;
+}
+async function deleteSlides(k, count) {
+  if (slideURLs.has(k)) { slideURLs.get(k).forEach(u => URL.revokeObjectURL(u)); slideURLs.delete(k); }
+  try { for (let i = 0; i < (count || 0); i++) await idbDo('readwrite', s => s.delete(vkey(k) + '#s' + i)); } catch (e) {}
+}
+// ---------- slideshow reel ----------
+function buildReel(sp, canvas, urls, cfg) {
+  const reel = document.createElement('div'); reel.className = 'reel';
+  const items = [canvas, ...urls.map(u => { const im = new Image(); im.src = u; im.draggable = false; return im; })].map((node, j) => {
+    const d = document.createElement('div'); d.className = 'slide'; d.appendChild(node);
+    d.style.transform = j ? 'translateX(100%)' : 'none'; d.style.opacity = j ? 0 : 1;
+    const link = (cfg.links || [])[j];
+    if (link) { d.classList.add('link'); d.title = 'Go to page ' + link; d.addEventListener('click', e => { e.stopPropagation(); goToPdfPage(link); }); }
+    reel.appendChild(d); return d;
+  });
+  const R = { el: reel, items, i: 0, cfg, timer: null, hover: false };
+  const stop = e => e.stopPropagation();
+  ['mousedown', 'touchstart', 'pointerdown'].forEach(ev => reel.addEventListener(ev, stop));
+  if (items.length > 1) {
+    const mk = (cls, txt, dir) => { const b = document.createElement('button'); b.className = 'rarrow ' + cls; b.textContent = txt;
+      b.addEventListener('click', e => { e.stopPropagation(); reelShow(R, R.i + dir, dir); reelStart(R); }); reel.appendChild(b); };
+    mk('l', '‹', -1); mk('r', '›', 1);
+    const dots = document.createElement('div'); dots.className = 'rdots';
+    dots.innerHTML = items.map((_, j) => '<i' + (j ? '' : ' class="on"') + '></i>').join(''); reel.appendChild(dots); R.dots = dots;
+  }
+  reel.addEventListener('mouseenter', () => { R.hover = true; });
+  reel.addEventListener('mouseleave', () => { R.hover = false; });
+  sp.reel = R; reel._R = R;
+  return reel;
+}
+function reelShow(R, j, dir) {
+  const n = R.items.length; j = ((j % n) + n) % n; if (j === R.i) return;
+  const prev = R.items[R.i], next = R.items[j], fade = R.cfg.transition === 'fade';
+  next.style.transition = 'none'; next.style.zIndex = 2; prev.style.zIndex = 1;
+  next.style.transform = fade ? 'none' : `translateX(${dir * 100}%)`; next.style.opacity = fade ? 0 : 1;
+  void next.offsetWidth;
+  const ease = 'cubic-bezier(.45,.05,.25,1)';
+  next.style.transition = fade ? 'opacity .9s ease' : `transform .8s ${ease}`;
+  prev.style.transition = fade ? 'opacity .9s ease' : `transform .8s ${ease}`;
+  next.style.transform = 'none'; next.style.opacity = 1;
+  if (fade) prev.style.opacity = 0; else prev.style.transform = `translateX(${-dir * 100}%)`;
+  R.i = j;
+  if (R.dots) [...R.dots.children].forEach((d, k) => d.classList.toggle('on', k === j));
+}
+function reelStart(R) {
+  clearInterval(R.timer);
+  if (R.items.length < 2) return;
+  R.timer = setInterval(() => { if (!R.hover) reelShow(R, R.i + 1, 1); }, Math.max(1, +R.cfg.every || 3) * 1000);
+}
+function reelStop(R) {
+  clearInterval(R.timer); R.timer = null;
+  R.items.forEach((d, j) => { d.style.transition = 'none'; d.style.transform = j ? 'translateX(100%)' : 'none'; d.style.opacity = j ? 0 : 1; d.style.zIndex = ''; });
+  R.i = 0; if (R.dots) [...R.dots.children].forEach((d, k) => d.classList.toggle('on', k === 0));
+}
+function stopVideos(P) { if (P && P.sprites) P.sprites.forEach(s => { clearTimeout(s.vt); if (s.video) { s.video.pause(); } if (s.reel) reelStop(s.reel); }); }
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => t.style.opacity = 0, 2600); }
+function showProgress(text, f) { $('progress').style.display = 'block'; $('progressText').textContent = text; $('progressBar').style.width = Math.round((f || 0) * 100) + '%'; }
+function hideProgress() { $('progress').style.display = 'none'; }
+let finish = 'glossy';
+try { finish = localStorage.getItem('fbanim:finish') || 'glossy'; } catch (e) {}
+function setFinish(f, keep) {
+  finish = f === 'matte' ? 'matte' : 'glossy';
+  document.body.classList.toggle('glossy', finish === 'glossy');
+  document.querySelectorAll('[data-fin]').forEach(b => { b.classList.toggle('on', b.dataset.fin === finish); b.setAttribute('aria-pressed', b.dataset.fin === finish); });
+  if (keep !== false && !shared) { try { localStorage.setItem('fbanim:finish', finish); } catch (e) {} }
+}
+// Book: stiff covers that swing open. Magazine: soft covers that turn like every other page.
+let binding = 'magazine';
+try { binding = localStorage.getItem('fbanim:binding') || 'magazine'; } catch (e) {}
+function setBinding(b, keep) {
+  binding = b === 'magazine' ? 'magazine' : 'book';
+  const mag = binding === 'magazine';
+  document.querySelectorAll('[data-bind]').forEach(b => { b.classList.toggle('on', b.dataset.bind === binding); b.setAttribute('aria-pressed', b.dataset.bind === binding); });
+  $('pickBook').classList.toggle('on', !mag); $('pickMag').classList.toggle('on', mag);
+  $('pickBook').setAttribute('aria-pressed', !mag); $('pickMag').setAttribute('aria-pressed', mag);
+  $('pickText').textContent = 'Open a PDF to read it as a ' + binding + '.';
+  if (keep !== false && !shared) { try { localStorage.setItem('fbanim:binding', binding); } catch (e) {} }
+}
+// The page-turn library always makes the covers stiff, so soften them once it has loaded the pages.
+function softenCovers() {
+  if (binding !== 'magazine' || !flip) return;
+  const pages = flip.getPageCollection();
+  for (const i of [0, book.length - 1]) { const pg = pages.getPage(i); pg.setDensity('soft'); pg.setDrawingDensity('soft'); }
+  // When a soft cover closes there is no page beneath it, so the library leaves the turning page's
+  // front in place. Cut away the part that has already lifted so the empty space shows through.
+  const render = flip.getRender(), ctl = flip.getFlipController(), drawFrame = render.drawFrame.bind(render);
+  render.drawFrame = () => {
+    drawFrame();
+    const calc = ctl.getCalculation(), turning = render.flippingPage;
+    if (!calc || !turning || turning !== render.bottomPage) return;
+    const back = calc.getDirection() === 1, cur = back ? render.leftPage : render.rightPage;
+    if (!cur || cur === turning) return;
+    const pos = calc.getBottomPagePosition();
+    const hole = calc.getBottomClipArea().filter(Boolean).map(q => [back ? pos.x - q.x : q.x - pos.x, q.y - pos.y]);
+    if (hole.length < 3) return;
+    const pts = [[0, 0], [pageW, 0], [pageW, pageH], [0, pageH], [0, 0], ...hole, hole[0]];
+    cur.getElement().style.clipPath = 'polygon(evenodd, ' + pts.map(q => q[0] + 'px ' + q[1] + 'px').join(', ') + ')';
+  };
+}
+function save() { if (shared || !storeKey) return; try { localStorage.setItem(storeKey, JSON.stringify(settings)); } catch (e) {} }
+function load() { try { const s = localStorage.getItem(storeKey); if (s) return Object.assign(defaults(), JSON.parse(s)); } catch (e) {} return defaults(); }
+
+// ---------- open ----------
+async function openFile(file, handle) {
+  if (!file) return;
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { toast('That is not a PDF'); return; }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  forgetVideoURLs();
+  const sKey = 'fbanim:' + file.name + ':' + file.size;
+  if (await openBytes(bytes, file.name, sKey)) addRecent(sKey, file.name, handle);
+}
+async function openBytes(bytes, name, sKey) {
+  showProgress('Opening ' + (name || 'PDF') + '…', 0.1);
+  try {
+    pdfBytes = bytes; fileName = name || 'document.pdf';
+    const old = pdf; pdf = null; if (old) { try { old.destroy(); } catch (e) {} }
+    pdf = await pdfjsLib.getDocument(Object.assign({ data: bytes.slice(), isEvalSupported: false }, pdfWorker ? { worker: pdfWorker } : {})).promise;
+  } catch (e) { hideProgress(); toast('Could not open that PDF'); console.error(e); return; }
+  docTitle = fileName.replace(/\.pdf$/i, '');
+  try { const m = await pdf.getMetadata(); const t = m.info && m.info.Title && m.info.Title.trim();
+    if (t && !/^untitled$/i.test(t)) docTitle = t; } catch (e) {}
+  $('title').textContent = docTitle; document.title = docTitle + ' – LuxFolio Viewer';
+  showProgress('Preparing pages…', 0.7);
+  if (sKey) { storeKey = sKey; settings = load(); }
+  $('animOn').checked = settings.enabled;
+  const p1 = await pdf.getPage(1); const v = p1.getViewport({ scale: 1 }); pageAspect = v.width / v.height;
+  selected = null; syncPanel(); showZoom(false); setAuto(false); resetFind(); showLibrary(false);
+  histPaused = false;
+  hideProgress();
+  document.body.classList.add('loaded');
+  $('docMeta').textContent = '· ' + pdf.numPages + ' pages';
+  const N = pdf.numPages, at = sKey ? Math.min(savedPage(sKey), N) : 1;
+  buildBook(at <= 1 ? 0 : at === N && N > 2 && N % 2 === 1 && $('backCover').checked ? N : at - 1);
+  if (at > 1) toast('Picked up at page ' + at + '. Press Home for the cover.');
+  buildToc();
+  return true;
+}
+
+// ---------- book ----------
+function buildBook(startIdx) {
+  if (!pdf) return;
+  renderGen++;
+  book.forEach(stopVideos);
+  try { if (flip) flip.destroy(); } catch (e) {}
+  flip = null;
+  const wrap = $('bookWrap'); wrap.innerHTML = '';
+  const N = pdf.numPages, list = [];
+  for (let n = 1; n <= N; n++) list.push(n);
+  if ($('backCover').checked && N > 2 && N % 2 === 1) list.splice(N - 1, 0, null);
+  const st = $('stage'), availW = st.clientWidth - 90, availH = st.clientHeight - 24;
+  pageW = Math.floor(Math.min(availW / 2, availH * pageAspect)); pageH = Math.floor(pageW / pageAspect);
+  const el = document.createElement('div'); wrap.appendChild(el);
+  book = list.map((n, i) => {
+    const d = document.createElement('div'); d.className = 'page' + (n == null ? ' blank' : '');
+    if (i === 0 || i === list.length - 1) d.dataset.density = 'hard';
+    const inner = document.createElement('div'); inner.className = 'pg';
+    if (n != null) inner.innerHTML = '<div class="loading">…</div>';
+    d.appendChild(inner);
+    const side = i % 2 === 1 ? 'l' : 'r';   // left-hand pages fold on their right edge, and vice versa
+    d.insertAdjacentHTML('beforeend', `<div class="fx gutter ${side}"></div><div class="fx gloss"></div>`);
+    el.appendChild(d);
+    return { n, el: d, inner, rendered: false, rendering: false, images: [], sprites: [], played: false };
+  });
+  flip = new St.PageFlip(el, { width: pageW, height: pageH, size: 'fixed', showCover: true, usePortrait: false,
+    drawShadow: true, maxShadowOpacity: 0.5, flippingTime: 800, mobileScrollSupport: false,
+    startPage: Math.min(startIdx || 0, book.length - 1) });
+  flip.loadFromHTML(book.map(p => p.el));
+  softenCovers();
+  buildThumbs();
+  flip.on('flip', () => { updateUI(); renderAround(); });
+  flip.on('changeState', e => { if (e.data === 'flipping' || e.data === 'user_fold') playTurn(); if (e.data === 'read') settle(); });
+  settle();
+}
+
+// ---------- zoom ----------
+const ZMAX = 4;
+let zooming = false, zoom = 1, zx = 0, zy = 0, zoomT = 0, sharpT = 0, sharpRun = 0;
+// Keep the page in reach: centred while it fits, otherwise no further than its edges.
+function zoomMove(smooth) {
+  const st = $('stage'), w = $('bookWrap'), vw = st.clientWidth, vh = st.clientHeight;
+  const fit = (pos, size, off, view, lo, hi, home) => {   // pos,size: visible pages within the wrapper
+    const len = size * zoom;
+    const at = len <= view ? home + ((view - len) / 2 - home) * Math.min(1, (zoom - 1) / 0.5)
+      : Math.max(view - len - hi, Math.min(lo, off.o + off.z + pos * zoom));
+    return at - off.o - pos * zoom;
+  };
+  const vis = visibleIdx(), left = (w.offsetWidth - 2 * pageW) / 2, one = vis.length === 1;
+  const px = left + (one && vis[0] === 0 ? pageW : 0), pw = one ? pageW : 2 * pageW;
+  const homeX = (vw - 2 * pageW * zoom) / 2 + (px - left) * zoom;
+  zx = fit(px, pw, { o: w.offsetLeft, z: zx }, vw, 56, 56, homeX);
+  zy = fit((w.offsetHeight - pageH) / 2, pageH, { o: w.offsetTop, z: zy }, vh, 16, 72, (vh - pageH * zoom) / 2);
+  w.style.transition = smooth ? 'transform .22s ease-out' : 'none';
+  w.style.transform = zoom === 1 && Math.abs(zx) < 0.5 && Math.abs(zy) < 0.5 ? 'none' : `translate(${zx}px, ${zy}px) scale(${zoom})`;
+  st.classList.toggle('canPan', zooming && zoom > 1);
+  $('zoomRange').value = Math.round(zoom * 100); $('zoomPct').textContent = Math.round(zoom * 100) + '%';
+  $('zoomOut').disabled = zoom <= 1; $('zoomIn').disabled = zoom >= ZMAX;
+}
+// Change the zoom while the point at (cx, cy) on the stage stays put. Default: the middle.
+function zoomTo(z, cx, cy, smooth) {
+  if (!flip) return;
+  const st = $('stage'), w = $('bookWrap');
+  z = Math.max(1, Math.min(ZMAX, z));
+  if (cx == null) { cx = st.clientWidth / 2; cy = st.clientHeight / 2; }
+  const ax = cx - w.offsetLeft, ay = cy - w.offsetTop;
+  zx = ax - (ax - zx) * z / zoom; zy = ay - (ay - zy) * z / zoom; zoom = z;
+  zoomMove(smooth); sharpenSoon();
+}
+function showZoom(on, z) {
+  if (on && !flip) return;
+  if (!on && !zooming) return;
+  zooming = on; $('zoomBar').hidden = !on;
+  $('zoomBtn').classList.toggle('on', on); $('zoomBtn').setAttribute('aria-pressed', on);
+  clearTimeout(zoomT);
+  if (on) {
+    $('stage').classList.add('zoomed');
+    // start in the middle of what is showing, so a cover on its own is centred too
+    const vis = visibleIdx(), dx = vis.length > 1 ? 0 : (vis[0] === 0 ? pageW / 2 : -pageW / 2);
+    zoomTo(z || 2, $('stage').clientWidth / 2 + dx, $('stage').clientHeight / 2, true);
+  } else {
+    zoom = 1; zx = zy = 0; if (flip) zoomMove(true);
+    zoomT = setTimeout(() => $('stage').classList.remove('zoomed'), 240);
+    sharpenSoon();
+  }
+}
+const zoomStep = d => zooming ? zoomTo(Math.round((zoom + d * 0.25) * 4) / 4, null, null, true) : (d > 0 && showZoom(true, 1.5));
+function sharpenSoon() { clearTimeout(sharpT); sharpRun++; sharpT = setTimeout(sharpen, 260); }
+// Redraw the pages on show from the PDF at the zoomed size, so text and pictures stay crisp.
+async function sharpen() {
+  const run = sharpRun, vis = visibleIdx(), dpr = window.devicePixelRatio || 1;
+  book.forEach((P, i) => { if (P.sharp && (zoom === 1 || !vis.includes(i))) { P.sharp.remove(); P.sharp.width = 0; P.sharp = null; P.sharpRes = 0; } });
+  if (zoom === 1) return;
+  const want = Math.min(zoom * dpr, Math.sqrt(24e6 / (pageW * pageH)));   // at most 24 megapixels a page
+  for (const i of vis) {
+    const P = book[i];
+    if (!P || P.n == null || !P.rendered || want <= Math.min(dpr, 2) * 1.05 || (P.sharpRes >= want * 0.95 && P.sharpRes <= want * 2)) continue;
+    try {
+      const page = await pdf.getPage(P.n); if (run !== sharpRun) return;
+      const vp = page.getViewport({ scale: pageW * want / page.getViewport({ scale: 1 }).width });
+      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      if (run !== sharpRun || !P.rendered || !P.full) { c.width = 0; if (run !== sharpRun) return; continue; }
+      const T = curveTable(c.width, c.height, i % 2 === 1 ? 'l' : 'r', i === 0 || i === book.length - 1);
+      const b = bendRegion(c, 0, 0, T, true).canvas; c.width = 0;
+      b.className = 'base'; b.style.visibility = P.full.style.visibility;
+      if (P.sharp) { P.sharp.remove(); P.sharp.width = 0; }
+      P.full.after(b); P.sharp = b; P.sharpRes = want;
+    } catch (e) { if (run === sharpRun) console.error(e); return; }
+  }
+}
+
+// ---------- search ----------
+let textCache = new Map(), hits = [], hitNow = -1, findRun = 0, findT = 0;
+const measure = document.createElement('canvas').getContext('2d');
+// Compare without fuss: ignore case, accents and curly quotes. Keeps a map back to the original letters.
+function fold(str) {
+  let out = ''; const map = [];
+  for (let i = 0; i < str.length; i++) {
+    const c = str[i].replace(/[\u2018\u2019]/, "'").replace(/[\u201c\u201d]/, '"').replace(/[\u2010-\u2014]/, '-').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+    for (const ch of c) { out += ch; map.push(i); }
+  }
+  map.push(str.length);
+  return { out, map };
+}
+async function pageText(doc, n) {
+  if (textCache.has(n)) return textCache.get(n);
+  const page = await doc.getPage(n), tc = await page.getTextContent(), vp = page.getViewport({ scale: 1 });
+  let text = ''; const parts = [];
+  for (const it of tc.items) {
+    if (typeof it.str !== 'string') continue;
+    if (it.str) parts.push({ a: text.length, b: text.length + it.str.length, it, font: (tc.styles[it.fontName] || {}).fontFamily || 'sans-serif' });
+    text += it.str + (it.hasEOL ? '\n' : '');
+  }
+  const t = Object.assign({ text, parts, vp }, fold(text));
+  if (doc === pdf) textCache.set(n, t);
+  return t;
+}
+// Where letters a..b of the page's text sit, as fractions of the page.
+function hitBoxes(t, a, b) {
+  const boxes = [];
+  for (const p of t.parts) {
+    const s = Math.max(a, p.a), e = Math.min(b, p.b); if (s >= e || !p.it.str.trim()) continue;
+    measure.font = '100px ' + p.font;
+    const full = measure.measureText(p.it.str).width || 1, at = k => measure.measureText(p.it.str.slice(0, k - p.a)).width / full * p.it.width;
+    const [m0, m1, m2, m3, ox, oy] = p.it.transform, ul = Math.hypot(m0, m1) || 1, vl = Math.hypot(m2, m3) || 1, h = p.it.height || vl;
+    const pt = (x, y) => t.vp.convertToViewportPoint(ox + m0 / ul * x + m2 / vl * y, oy + m1 / ul * x + m3 / vl * y);
+    const c = [pt(at(s), -0.22 * h), pt(at(e), -0.22 * h), pt(at(s), 0.82 * h), pt(at(e), 0.82 * h)], xs = c.map(q => q[0] / t.vp.width), ys = c.map(q => q[1] / t.vp.height);
+    boxes.push({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+  }
+  return boxes;
+}
+function resetFind() { findRun++; textCache = new Map(); hits = []; hitNow = -1; $('findBox').value = ''; $('findInfo').textContent = ''; $('findList').innerHTML = ''; }
+async function runFind() {
+  const run = ++findRun, doc = pdf, q = fold($('findBox').value.trim()).out, list = $('findList'), info = $('findInfo');
+  hits = []; hitNow = -1; list.innerHTML = ''; info.textContent = ''; book.forEach(drawHits);
+  if (!doc || q.length < 2) { if (q) info.textContent = 'Type at least two letters.'; return; }
+  // a word may be split across two lines with a hyphen, and spaces may be line breaks
+  const re = new RegExp(q.split(/\s+/).map(w => [...w].map(c => c.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&')).join('(?:[-\\u00ad]\\s*\\n\\s*)?')).join('\\s+'), 'gu');
+  let letters = 0, pages = 0;
+  for (let n = 1; n <= doc.numPages; n++) {
+    let t; try { t = await pageText(doc, n); } catch (e) { if (run === findRun) console.error(e); continue; }
+    if (run !== findRun || doc !== pdf) return;
+    letters += t.text.trim().length;
+    const first = hits.length; let m; re.lastIndex = 0;
+    while ((m = re.exec(t.out)) && hits.length < 2000) {
+      const a = t.map[m.index], b = t.map[m.index + m[0].length - 1] + 1;
+      hits.push({ n, boxes: hitBoxes(t, a, b) });
+      if (hits.length <= 400) addHitRow(hits.length - 1, n, t.text, a, b);
+    }
+    if (hits.length > first) { pages++; book.forEach((P, i) => { if (P.n === n) drawHits(P, i); }); }
+    if (n < doc.numPages) info.textContent = 'Searching page ' + n + ' of ' + doc.numPages + '…';
+  }
+  info.textContent = !letters ? 'This PDF has no text to search. Its pages are probably scanned images.'
+    : !hits.length ? 'Nothing found.'
+    : hits.length + (hits.length === 1 ? ' match on ' : ' matches on ') + pages + (pages === 1 ? ' page' : ' pages') + (hits.length > 1 ? '. Enter goes to the next one.' : '.');
+}
+function addHitRow(i, n, text, a, b) {
+  const row = document.createElement('button'), tt = document.createElement('span'), tp = document.createElement('span'), mk = document.createElement('mark');
+  const tidy = x => x.replace(/\s+/g, ' ');
+  let s = Math.max(0, a - 32), e = Math.min(text.length, b + 46);
+  while (s > 0 && s < a && /\S/.test(text[s - 1])) s++;
+  while (e < text.length && e > b && /\S/.test(text[e])) e--;
+  mk.textContent = tidy(text.slice(a, b)); tt.className = 'tt'; tp.className = 'tp'; tp.textContent = n;
+  tt.append((s ? '…' : '') + tidy(text.slice(s, a)), mk, tidy(text.slice(b, e)) + (e < text.length ? '…' : ''));
+  row.append(tt, tp); row.onclick = () => goHit(i); $('findList').appendChild(row);
+}
+function goHit(i) {
+  if (!hits.length) return;
+  hitNow = (i + hits.length) % hits.length;
+  const rows = [...$('findList').children]; rows.forEach((r, j) => r.classList.toggle('cur', j === hitNow));
+  scrollToRow($('findList'), rows[hitNow]);
+  book.forEach(drawHits); goToPdfPage(hits[hitNow].n);
+  if (zooming && zoom > 1) setTimeout(() => {   // bring the match into view when zoomed in
+    const h = document.querySelector('.hit.now'); if (!h || !zooming) return;
+    const a = h.getBoundingClientRect(), b = $('stage').getBoundingClientRect();
+    zx += b.left + b.width / 2 - (a.left + a.width / 2); zy += b.top + b.height / 2 - (a.top + a.height / 2); zoomMove(true);
+  }, 1000);
+}
+function drawHits(P, bi) {
+  if (!P || !P.el) return;
+  P.el.querySelectorAll('.hit').forEach(h => h.remove());
+  if (side !== 'find' || P.n == null) return;
+  const T = curveTable(1000, 1000, bi % 2 === 1 ? 'l' : 'r', bi === 0 || bi === book.length - 1);   // follow the bend at the spine
+  hits.forEach((h, i) => { if (h.n === P.n) for (const b of h.boxes) {
+    const d = document.createElement('div'), x0 = T.inv(b.x0 * 1000) / 10, x1 = T.inv(b.x1 * 1000) / 10;
+    d.className = 'hit' + (i === hitNow ? ' now' : '');
+    Object.assign(d.style, { left: x0 + '%', top: b.y0 * 100 + '%', width: Math.max(0.3, x1 - x0) + '%', height: (b.y1 - b.y0) * 100 + '%' });
+    P.el.appendChild(d);
+  } });
+}
+
+// ---------- history: recent magazines and the page reached ----------
+// Kept only in this browser. Never recorded by a shareable copy, and never written into one.
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|';
+const recentRange = () => IDBKeyRange.bound(RECENT, RECENT + '\uffff');
+const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
+const setPref = (k, v) => { if (!shared) try { localStorage.setItem('fbanim:' + k, v); } catch (e) {} };
+let remember = pref('remember', '1') !== '0', histPaused = false;   // histPaused: history was just cleared, so leave the open PDF out of it
+const recording = () => !shared && remember && !histPaused;
+function positions() { try { return JSON.parse(localStorage.getItem(POS)) || {}; } catch (e) { return {}; } }
+function savedPage(k) { return (!shared && remember && (positions()[k] || {}).n) || 1; }
+function savePage(n) {
+  if (!recording() || !storeKey || !n) return;
+  const p = positions(); if (p[storeKey] && p[storeKey].n === n) return;
+  p[storeKey] = { n, t: Date.now() };
+  for (const k of Object.keys(p).sort((a, b) => p[b].t - p[a].t).slice(100)) delete p[k];
+  try { localStorage.setItem(POS, JSON.stringify(p)); } catch (e) {}
+}
+function forgetPage(k) { const p = positions(); delete p[k]; try { localStorage.setItem(POS, JSON.stringify(p)); } catch (e) {} }
+async function addRecent(k, name, handle) {
+  if (!recording()) return;
+  const doc = pdf, rec = { key: k, name, title: docTitle, pages: doc.numPages, when: Date.now(), cover: '', handle: handle || null };
+  try {
+    const page = await doc.getPage(1), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(760 / v1.width, 960 / v1.height) });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; rec.cover = c.toDataURL('image/jpeg', 0.8);
+  } catch (e) {}
+  if (!recording() || storeKey !== k) return;
+  try {
+    if (!handle) { const old = await idbDo('readonly', s => s.get(RECENT + k)); if (old && old.handle) rec.handle = old.handle; }
+    if (!recording()) return;
+    try { await idbDo('readwrite', s => s.put(rec, RECENT + k)); }
+    catch (e) { rec.handle = null; await idbDo('readwrite', s => s.put(rec, RECENT + k)); }
+    if (!recording()) await idbDo('readwrite', s => s.delete(RECENT + k));
+  } catch (e) { console.error(e); }
+  showRecents();
+}
+async function showRecents() {
+  const box = $('recentList'); let all = [];
+  if (!shared && remember) try { all = await idbDo('readonly', s => s.getAll(recentRange())); } catch (e) {}
+  all.sort((a, b) => b.when - a.when);
+  for (const old of all.splice(9)) idbDo('readwrite', s => s.delete(RECENT + old.key)).catch(() => {});
+  const pos = positions(); box.innerHTML = ''; $('recents').hidden = !all.length;
+  for (const rec of all) {
+    const card = document.createElement('div'), go = document.createElement('button'), rm = document.createElement('button');
+    const cov = document.createElement('span'), nm = document.createElement('span'), at = document.createElement('span');
+    card.className = 'rcard'; go.className = 'go'; rm.className = 'rm'; cov.className = 'cover'; nm.className = 'nm'; at.className = 'at';
+    if (rec.cover) { const im = new Image(); im.alt = ''; im.src = rec.cover; im.style.height = '100%'; im.style.objectFit = 'contain'; cov.appendChild(im); }
+    nm.textContent = rec.title; go.title = rec.name; at.textContent = 'Page ' + ((pos[rec.key] || {}).n || 1) + ' of ' + rec.pages;
+    go.append(cov, nm, at); go.onclick = () => openRecent(rec);
+    rm.textContent = '×'; rm.title = 'Remove from history'; rm.setAttribute('aria-label', 'Remove ' + rec.title + ' from history');
+    rm.onclick = async () => { if (rec.key === storeKey) histPaused = true; forgetPage(rec.key); await idbDo('readwrite', s => s.delete(RECENT + rec.key)).catch(() => {}); showRecents(); };
+    card.append(go, rm); box.appendChild(card);
+  }
+}
+async function openRecent(rec) {
+  if (pdf && rec.key === storeKey) { showLibrary(false); return; }
+  if (!rec.handle) { toast('Please choose “' + rec.name + '” again'); $('fileInput').click(); return; }
+  try {
+    const ask = { mode: 'read' };   // the browser asks before an old file is read again
+    if (await rec.handle.queryPermission(ask) !== 'granted' && await rec.handle.requestPermission(ask) !== 'granted') { toast('The browser was not allowed to open that file'); return; }
+    const file = await rec.handle.getFile(), k = 'fbanim:' + file.name + ':' + file.size;
+    if (k !== rec.key) {   // the PDF has been saved again since: carry the place over to the new version
+      const p = positions(); if (p[rec.key] && !p[k]) { p[k] = p[rec.key]; } delete p[rec.key];
+      try { localStorage.setItem(POS, JSON.stringify(p)); } catch (e) {}
+      await idbDo('readwrite', s => s.delete(RECENT + rec.key));
+    }
+    await openFile(file, rec.handle);
+  } catch (e) { toast(e.name === 'NotFoundError' ? 'That file has been moved or deleted' : 'Could not open that file'); console.warn(e); }
+}
+async function clearHistory() {
+  histPaused = true;
+  try { localStorage.removeItem(POS); } catch (e) {}
+  await idbDo('readwrite', s => s.delete(recentRange()));
+  resetFind(); book.forEach(drawHits); showRecents();
+}
+async function clearWork() {
+  for (const k of Object.keys(localStorage)) if (k.startsWith('fbanim:') && k !== POS && !PREFS.includes(k)) localStorage.removeItem(k);
+  const keys = await idbDo('readonly', s => s.getAllKeys());
+  for (const k of keys) if (!String(k).startsWith(RECENT)) await idbDo('readwrite', s => s.delete(k));
+}
+async function chooseFile() {
+  if (window.showOpenFilePicker) {   // lets the browser remember where the file is, without copying it
+    try { const [h] = await showOpenFilePicker({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }); await openFile(await h.getFile(), h); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  $('fileInput').click();
+}
+function showLibrary(on) { document.body.classList.toggle('library', !!on && !shared); if (on) showRecents(); }
+
+// ---------- page-turn sound: made here from shaped noise, so there is no sound file ----------
+let soundOn = pref('sound', '1') !== '0', audio = null, rustles = [], lastTurn = 0;
+function setSound(on, keep) {
+  soundOn = !!on; $('soundBtn').textContent = soundOn ? '🔊' : '🔇'; $('soundBtn').title = soundOn ? 'Page-turn sound is on' : 'Page-turn sound is off';
+  $('soundBtn').setAttribute('aria-pressed', soundOn);
+  if (keep !== false) setPref('sound', soundOn ? '1' : '0');
+}
+function makeRustle(rate) {
+  const d = 0.5 + Math.random() * 0.12, N = Math.floor(rate * d), out = new Float32Array(N);
+  let lo = 0, lo2 = 0, hi = 0, prev = 0, g = 0, gt = 0, next = 0, peak = 0;
+  for (let i = 0; i < N; i++) {
+    const t = i / N, w = Math.random() * 2 - 1;
+    const bright = 0.07 + 0.2 * Math.sin(Math.PI * Math.pow(t, 0.75));          // the swish opens up, then closes
+    lo += bright * (w - lo); lo2 += bright * (lo - lo2); hi = 0.93 * (hi + lo2 - prev); prev = lo2;            // band of noise: no rumble, no hiss
+    if (i >= next) { gt = 0.35 + Math.pow(Math.random(), 2.2) * 1.3; next = i + rate * (0.003 + Math.random() * 0.016); }   // crinkles
+    g += 0.02 * (gt - g);
+    const env = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.62)), 1.6) + (t > 0.78 ? 0.5 * Math.exp(-(t - 0.78) * 45) : 0);     // sweep, then the page lands
+    out[i] = hi * g * env; peak = Math.max(peak, Math.abs(out[i]));
+  }
+  for (let i = 0; i < N; i++) out[i] *= 0.9 / peak * Math.min(1, i / 200, (N - i) / 400);
+  return out;
+}
+function playTurn() {
+  const now = performance.now(); if (!soundOn || now - lastTurn < 450) return; lastTurn = now;
+  try {
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    if (!rustles.length) for (let i = 0; i < 4; i++) { const d = makeRustle(audio.sampleRate), b = audio.createBuffer(1, d.length, audio.sampleRate); b.copyToChannel(d, 0); rustles.push(b); }
+    const src = audio.createBufferSource(), vol = audio.createGain();
+    src.buffer = rustles[Math.floor(Math.random() * rustles.length)]; src.playbackRate.value = 0.92 + Math.random() * 0.16; vol.gain.value = 0.32;
+    src.connect(vol); vol.connect(audio.destination); src.start();
+  } catch (e) {}
+}
+
+// ---------- auto-play ----------
+let auto = false, autoT = 0, autoEvery = Math.max(2, Math.min(120, +pref('autoEvery', 6) || 6)), autoLoop = pref('autoLoop', '1') !== '0';
+function setAuto(on) {
+  auto = !!on && !!flip; $('autoBtn').textContent = auto ? '⏸ Auto-play' : '▶ Auto-play';
+  $('autoBtn').classList.toggle('on', auto); $('autoBtn').setAttribute('aria-pressed', auto); armAuto();
+}
+function armAuto(ms) { clearTimeout(autoT); if (auto) autoT = setTimeout(autoTurn, ms || autoEvery * 1000); }
+function autoTurn() {
+  if (!auto || !flip) return;
+  // wait politely while the reader is doing something else
+  if (document.hidden || zooming || editMode || !$('menu').hidden || $('clearDlg').open || document.body.classList.contains('library') || /user_fold|flipping/.test(flip.getState())) { armAuto(1000); return; }
+  const vis = visibleIdx();
+  if (vis[vis.length - 1] >= book.length - 1) {
+    if (!autoLoop) { setAuto(false); return; }
+    flip.turnToPage(0); settle();
+  } else { flip.flipNext(); armAuto(autoEvery * 1000 + 3000); }   // turning the page sets the timer again
+}
+
+// ---------- thumbnails ----------
+let thumbPdf = null, thumbKey = '', thumbCanvas = new Map(), thumbQueue = [], thumbBusy = false, thumbWatch = null;
+// The sidebar shows one thing at a time: 'thumbs', 'toc' or '' (closed).
+let side = '';
+function showSide(what, keep) {
+  side = what;
+  for (const [m, btn] of [['thumbs', 'thumbsBtn'], ['toc', 'tocBtn'], ['find', 'findBtn']]) {
+    document.body.classList.toggle(m, side === m);
+    $(btn).classList.toggle('on', side === m); $(btn).setAttribute('aria-pressed', side === m);
+  }
+  if (side) $('sideTitle').textContent = { toc: 'Table of contents', thumbs: 'Thumbnails', find: 'Search' }[side];
+  if (keep !== false && !shared) { try { localStorage.setItem('fbanim:side', side === 'find' ? '' : side); } catch (e) {} }
+  markThumbs(); markToc(); book.forEach(drawHits);
+  if (side === 'find') { $('findBox').focus(); $('findBox').select(); }
+}
+
+// ---------- table of contents: read from the bookmarks inside the PDF ----------
+async function destPage(doc, dest) {
+  if (typeof dest === 'string') dest = await doc.getDestination(dest);
+  if (!Array.isArray(dest)) return 0;
+  const ref = dest[0];
+  return ((ref && typeof ref === 'object') ? await doc.getPageIndex(ref) : (Number.isInteger(ref) ? ref : -1)) + 1;
+}
+async function buildToc() {
+  const doc = pdf, rows = [];
+  $('tocList').innerHTML = ''; $('tocBtn').hidden = false;
+  const walk = async (items, depth) => {
+    for (const it of items || []) {
+      let n = 0; try { n = await destPage(doc, it.dest); } catch (e) {}
+      const title = (it.title || '').replace(/\s+/g, ' ').trim();
+      if (title && (n > 0 || (it.items && it.items.length) || it.url)) rows.push({ title, n, url: it.url, depth });
+      await walk(it.items, depth + 1);
+    }
+  };
+  try { await walk(await doc.getOutline(), 0); } catch (e) { if (doc === pdf) console.error(e); }
+  if (doc !== pdf) return;
+  const box = $('tocList'); box.innerHTML = ''; box.scrollTop = 0;
+  if (!rows.length) {
+    if (shared) { $('tocBtn').hidden = true; return; }   // nothing to offer a reader
+    const d = document.createElement('div'); d.className = 'none';
+    d.textContent = 'This PDF has no bookmarks, so there is no table of contents to show. Add bookmarks to the PDF and open it again.';
+    box.appendChild(d); return;
+  }
+  for (const t of rows) {
+    const b = document.createElement('button'), tt = document.createElement('span'), tp = document.createElement('span');
+    tt.className = 'tt'; tt.textContent = t.title; tp.className = 'tp'; tp.textContent = t.n || '';
+    b.style.paddingLeft = 10 + Math.min(t.depth, 4) * 16 + 'px'; if (t.depth) b.style.fontSize = '13px';
+    b.append(tt, tp); box.appendChild(b);
+    if (t.n) { b.dataset.n = t.n; b.onclick = () => goToPdfPage(t.n); }
+    else if (t.url) b.onclick = () => followLink({ url: t.url });
+    else b.disabled = true;
+  }
+  markToc();
+}
+function scrollToRow(box, cur) {
+  if (!cur || !box.clientHeight) return;
+  const a = cur.getBoundingClientRect(), b = box.getBoundingClientRect();
+  if (a.top < b.top + 8) box.scrollTop -= b.top + 8 - a.top;
+  else if (a.bottom > b.bottom - 8) box.scrollTop += a.bottom - b.bottom + 8;
+}
+// Mark the section being read: the latest one starting on or before the pages shown.
+function markToc() {
+  const last = Math.max(0, ...visibleIdx().map(i => (book[i] && book[i].n) || 0)), box = $('tocList');
+  let best = 0, cur = null;
+  const btns = [...box.querySelectorAll('button[data-n]')];
+  for (const b of btns) { const n = +b.dataset.n; if (n <= last && n > best) best = n; }
+  for (const b of btns) { const on = best > 0 && +b.dataset.n === best; b.classList.toggle('cur', on); if (on && !cur) cur = b; }
+  scrollToRow(box, cur);
+}
+function buildThumbs() {
+  const k = book.map(P => P.n).join();
+  if (thumbPdf === pdf && thumbKey === k) return;
+  if (thumbPdf !== pdf) thumbCanvas = new Map();
+  thumbPdf = pdf; thumbKey = k; thumbQueue = [];
+  if (thumbWatch) thumbWatch.disconnect();
+  const box = $('thumbList'); box.innerHTML = ''; box.scrollTop = 0;
+  // Pages are drawn only as they come near the visible part of the list, so long PDFs open quickly.
+  thumbWatch = new IntersectionObserver(es => {
+    es.forEach(e => { const n = +e.target.dataset.n; 
+      if (e.isIntersecting) { if (!thumbCanvas.has(n) && !thumbQueue.includes(n)) thumbQueue.push(n); }
+      else thumbQueue = thumbQueue.filter(q => q !== n); });
+    drawThumbs();
+  }, { root: box, rootMargin: '300px 0px' });
+  let row = null;
+  book.forEach((P, i) => {
+    if (i === 0 || i % 2 === 1) { row = document.createElement('div'); row.className = 'tspread'; row.dataset.first = i; box.appendChild(row); }
+    const b = document.createElement('button'), pg = document.createElement('span'), num = document.createElement('span');
+    b.title = P.n ? 'Go to page ' + P.n : 'Blank page'; b.setAttribute('aria-label', b.title);
+    const alone = i === 0 || (i % 2 === 1 && i === book.length - 1);
+    pg.className = 'tpage' + (alone ? '' : i % 2 === 1 ? ' l' : ' r'); pg.style.aspectRatio = pageAspect;
+    num.className = 'tnum'; num.textContent = P.n || '';
+    b.append(pg, num); row.appendChild(b);
+    b.onclick = () => { if (flip) { flip.turnToPage(i); settle(); } };
+    if (P.n) { pg.dataset.n = P.n; if (thumbCanvas.has(P.n)) pg.appendChild(thumbCanvas.get(P.n)); else thumbWatch.observe(pg); }
+  });
+}
+async function drawThumbs() {
+  if (thumbBusy) return; thumbBusy = true;
+  while (thumbQueue.length) {
+    const n = thumbQueue.shift(), doc = thumbPdf;
+    try {
+      const page = await doc.getPage(n), w = 120 * Math.min(window.devicePixelRatio || 1, 2);
+      const vp = page.getViewport({ scale: w / page.getViewport({ scale: 1 }).width });
+      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      if (doc !== thumbPdf) continue;
+      thumbCanvas.set(n, c);
+      const pg = $('thumbList').querySelector('.tpage[data-n="' + n + '"]');
+      if (pg) { pg.appendChild(c); thumbWatch.unobserve(pg); }
+    } catch (e) { if (doc === pdf) console.error(e); else thumbQueue = []; }
+  }
+  thumbBusy = false;
+}
+// Outline the pages being read, and keep them in view in the list.
+function markThumbs() {
+  const i = visibleIdx()[0], box = $('thumbList'); let cur = null;
+  for (const row of box.children) { const on = +row.dataset.first === i; row.classList.toggle('cur', on); if (on) cur = row; }
+  scrollToRow(box, cur);
+}
+
+function visibleIdx() {
+  if (!flip) return [];
+  const i = flip.getCurrentPageIndex(), L = book.length;
+  if (i === 0) return [0];
+  const a = i % 2 === 1 ? i : i - 1, r = [a];
+  if (a + 1 < L) r.push(a + 1);
+  return r;
+}
+function settle() {
+  if (!flip) return;
+  updateUI();
+  const vis = visibleIdx();
+  book.forEach((P, i) => { if (!vis.includes(i)) resetPage(P); });
+  vis.forEach(i => playPage(book[i], editMode));
+  if (zooming) zoomMove(true);
+  sharpenSoon(); armAuto();
+  renderAround();
+}
+function updateUI() {
+  const vis = visibleIdx(), P = book[vis[0]] || {}, Q = book[vis[1]] || {};
+  $('pageInput').value = P.n || Q.n || pdf.numPages;
+  $('pageCount').textContent = 'of ' + pdf.numPages;
+  markThumbs(); markToc(); savePage(+$('pageInput').value);
+}
+function renderAround() {
+  const vis = visibleIdx(); if (!vis.length) return;
+  const order = [...vis];
+  for (let d = 1; d <= 4; d++) { order.push(vis[vis.length - 1] + d, vis[0] - d); }
+  (async () => { for (const i of order) if (book[i]) await renderPage(i); })();
+}
+
+// Where an image lands on the canvas (bounding box of drawImage's destination after the current transform).
+function destRect(ctx, a, W, H) {
+  const img = a[0]; let dx, dy, dw, dh;
+  if (a.length >= 9) { dx = a[5]; dy = a[6]; dw = a[7]; dh = a[8]; }
+  else if (a.length >= 5) { dx = a[1]; dy = a[2]; dw = a[3]; dh = a[4]; }
+  else { dx = a[1]; dy = a[2]; dw = img.width; dh = img.height; }
+  const m = ctx.getTransform();
+  const pts = [[dx, dy], [dx + dw, dy], [dx, dy + dh], [dx + dw, dy + dh]].map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.max(0, Math.min(...xs)), x1 = Math.min(W, Math.max(...xs));
+  const y0 = Math.max(0, Math.min(...ys)), y1 = Math.min(H, Math.max(...ys));
+  if (!(x1 - x0 > 2 && y1 - y0 > 2)) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+
+// ---------- page curve: bend content into the spine like an open magazine ----------
+// The page surface tilts more steeply the closer it gets to the fold. Looking down on it,
+// content near the fold is squeezed sideways (1/cos of the tilt) and shrinks a little towards
+// the vertical middle, because that part of the paper sits lower and further away.
+const curveCache = new Map();
+function curveTable(W, H, side, hard) {
+  const id = [W, H, side, hard].join(':');
+  if (curveCache.has(id)) return curveCache.get(id);
+  // Strength of the bend: Z = how far from the spine it reaches, tMax = sideways squeeze, sMax = how much edges dip.
+  // Shading-only fold with a faint sideways squeeze: no edges are bent (sMax = 0).
+  const Z = Math.round(W * 0.12), tMax = hard ? 0.3 : 0.55, sMax = 0;
+  // Outside the curve zone nothing moves. Inside it, the paper's true width is longer than what
+  // we see, so the last sliver of the page tucks into the fold (as on a real magazine).
+  const vd = new Float64Array(W + 1), sd = new Float64Array(W + 1);   // by distance d from the fold
+  for (let d = 0; d <= W; d++) { vd[d] = d; sd[d] = 1; }
+  for (let d = Z - 1; d >= 0; d--) {
+    const f = 1 - (d + 0.5) / Z;
+    vd[d] = vd[d + 1] - 1 / Math.cos(tMax * f * f);
+    sd[d] = 1 - sMax * (1 - d / Z) ** 2;
+  }
+  const v = new Float64Array(W + 1), s = new Float64Array(W + 1);   // by output column u
+  for (let u = 0; u <= W; u++) { const d = side === 'r' ? u : W - u; v[u] = side === 'r' ? vd[d] : W - vd[d]; s[u] = sd[d]; }
+  const inv = x => { let lo = 0, hi = W;   // v rises with u on both sides
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (v[m] < x) lo = m; else hi = m; } return lo; };
+  const T = { v, s, inv, W, H, z0: side === 'r' ? 0 : W - Z, z1: side === 'r' ? Z : W };
+  curveCache.set(id, T);
+  return T;
+}
+// Bend a region of a page (src canvas holds the region, placed at sx,sy on a W×H page).
+function bendRegion(src, sx, sy, T, underlay) {
+  const w = src.width, h = src.height, cy = T.H / 2;
+  let u0 = Math.min(T.inv(sx), T.inv(sx + w)), u1 = Math.max(T.inv(sx), T.inv(sx + w)) + 1;
+  u0 = Math.max(0, u0 - 1); u1 = Math.min(T.W, u1 + 1);
+  if (sx <= 1) u0 = 0;                    // reaches the page edge: carry it right into the fold
+  if (sx + w >= T.W - 1) u1 = T.W;
+  let sMin = 1; for (let u = u0; u < u1; u++) sMin = Math.min(sMin, T.s[u]);
+  const y0 = Math.floor(Math.min(sy, cy + (sy - cy) * sMin)), y1 = Math.ceil(Math.max(sy + h, cy + (sy + h - cy) * sMin));
+  const out = document.createElement('canvas'); out.width = u1 - u0; out.height = y1 - y0;
+  const o = out.getContext('2d');
+  if (underlay) o.drawImage(src, sx - u0, sy - y0);
+  for (let u = u0; u < u1; u++) {
+    if (underlay && (u < T.z0 || u >= T.z1)) continue;   // flat part of the page: already exact
+    // source column for output column u; past the paper edge (tucked into the fold) use the edge itself
+    // (stay a few pixels inside the page: its outermost column is a faint light edge line)
+    const c = Math.min(T.W - 3.5, Math.max(3, T.v[u] + 0.5)) - sx;
+    if (c < 0 || c >= w) continue;
+    const sc = T.s[u], top = cy + (sy - cy) * sc;
+    const cx = Math.floor(c);
+    o.setTransform(1.02, 0, 0.00001, h * sc / h, u - u0, top - y0);   // tiny skew forces smooth (anti-aliased) edges
+    o.drawImage(src, cx, 0, 1, h, 0, 0, 1, h);
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    if (underlay && sc < 1) {
+      // The pinch leaves a sliver at the top and bottom of the page. Fill it with paper from a few
+      // pixels inside the edge, so the page's faint outer edge line never shows as a curve.
+      const ins = Math.min(4, h - 1), gapT = top - y0 + ins * sc, gapB = (y1 - y0) - (top - y0 + (h - ins) * sc);
+      // (the outermost row is left alone so the page's own edge line runs on unbroken)
+      o.drawImage(src, cx, ins, 1, 1, u - u0, 1, 1.02, gapT - 0.5);
+      o.drawImage(src, cx, h - 1 - ins, 1, 1, u - u0, (y1 - y0) - gapB - 0.5, 1.02, gapB - 0.5);
+    }
+  }
+  return { canvas: out, x: u0, y: y0, w: out.width, h: out.height };
+}
+
+async function renderPage(bi, preview) {
+  const P = book[bi];
+  if (!P || P.n == null || P.rendered || P.rendering) return;
+  P.rendering = true;
+  const gen = renderGen;
+  try {
+    const page = await pdf.getPage(P.n);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vp = page.getViewport({ scale: pageW * dpr / page.getViewport({ scale: 1 }).width });
+    const W = Math.round(vp.width), H = Math.round(vp.height);
+
+    // Pass 0: the whole page exactly as Affinity made it. Records every picture found, ignoring
+    // soft see-through images (drop shadows, glows, feathering), which Affinity exports as images.
+    const c0 = document.createElement('canvas'); c0.width = W; c0.height = H;
+    const x0 = c0.getContext('2d'), d0 = x0.drawImage, images = [];
+    let k = 0;
+    x0.drawImage = function (...a) {
+      const idx = k++, r = destRect(this, a, W, H), area = r ? r.w * r.h / (W * H) : 0;
+      if (r && area >= MIN_AREA && area <= MAX_AREA && !isSoftEffect(a[0])) images.push({ idx, x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H });
+      return d0.apply(this, a);
+    };
+    await page.render({ canvasContext: x0, viewport: vp }).promise;
+
+    // Pass 1: the page without the pictures that are lifted onto their own layer (only if there are any).
+    const liftSet = new Set(images.filter(m => lifted(P.n, m.idx)).map(m => m.idx));
+    let c1 = c0;
+    if (liftSet.size) {
+      c1 = document.createElement('canvas'); c1.width = W; c1.height = H;
+      const x1 = c1.getContext('2d'), d1 = x1.drawImage;
+      let k1 = 0;
+      x1.drawImage = function (...a) { if (liftSet.has(k1++)) return; return d1.apply(this, a); };
+      await page.render({ canvasContext: x1, viewport: vp }).promise;
+    }
+
+    const side = bi % 2 === 1 ? 'l' : 'r', T = curveTable(W, H, side, bi === 0 || bi === book.length - 1);
+    const bentFull = bendRegion(c0, 0, 0, T, true).canvas;
+    const bentBase = c1 === c0 ? bentFull : bendRegion(c1, 0, 0, T, true).canvas;
+    bentFull.className = 'base'; bentBase.className = 'base';
+    // Pass 2: only the moving pictures, on a transparent canvas, then cut each one out.
+    const moving = images.filter(m => lifted(P.n, m.idx)), sprites = [];
+    if (moving.length) {
+      const order = [...moving].sort((a, b) => (a.y - b.y) || (a.x - b.x));
+      // One pass per picture, so a cropped picture never picks up parts of its neighbours.
+      const c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
+      for (const m of moving) {
+        const x2 = c2.getContext('2d', { willReadFrequently: true });
+        x2.setTransform(1, 0, 0, 1, 0, 0); x2.clearRect(0, 0, W, H);
+        const d2 = CanvasRenderingContext2D.prototype.drawImage;
+        let k2 = 0;
+        x2.drawImage = function (...a) { if (k2++ === m.idx) return d2.apply(this, a); };
+        for (const fn of ['fill', 'stroke', 'fillText', 'strokeText', 'fillRect', 'strokeRect']) x2[fn] = () => {};
+        await page.render({ canvasContext: x2, viewport: vp }).promise;
+        let rx = Math.floor(m.x * W), ry = Math.floor(m.y * H), rw = Math.ceil(m.w * W), rh = Math.ceil(m.h * H);
+        rw = Math.min(rw, W - rx); rh = Math.min(rh, H - ry);
+        const data = x2.getImageData(rx, ry, rw, rh).data;
+        let minX = rw, minY = rh, maxX = -1, maxY = -1;
+        for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) if (data[(y * rw + x) * 4 + 3] > 8) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+        if (maxX < 0) continue;
+        const sx = rx + minX, sy = ry + minY, sw = maxX - minX + 1, sh = maxY - minY + 1;
+        const c = document.createElement('canvas'); c.width = sw; c.height = sh;
+        c.getContext('2d').drawImage(c2, sx, sy, sw, sh, 0, 0, sw, sh);
+        const bent = bendRegion(c, sx, sy, T, false);
+        sprites.push({ m, canvas: bent.canvas, r: { x: bent.x / W, y: bent.y / H, w: bent.w / W, h: bent.h / H }, order: order.indexOf(m) });
+      }
+    }
+    for (const s of sprites) {
+      const k = key(P.n, s.m.idx), sl = slidesOf(P.n, s.m.idx);
+      if (sl) s.surls = await slideImageURLs(k, sl.count);
+      else if (videoOf(P.n, s.m.idx)) s.vurl = await videoURL(k);
+    }
+    // Links in the PDF (index entries, buttons, web links): read them so they can be clicked
+    const links = [];
+    try {
+      for (const a of await page.getAnnotations({ intent: 'display' })) {
+        if (a.subtype !== 'Link' || !a.rect) continue;
+        const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect);
+        const lx = T.inv(Math.min(x1, x2)), rx2 = T.inv(Math.max(x1, x2));
+        const target = a.url || a.unsafeUrl ? { url: a.url || a.unsafeUrl } : (a.dest != null ? { dest: a.dest } : null);
+        if (target) links.push({ x: lx / W, y: Math.min(y1, y2) / H, w: (rx2 - lx) / W, h: Math.abs(y2 - y1) / H, target });
+      }
+    } catch (e) {}
+    if (gen !== renderGen) return;
+
+    stopVideos(P);
+    P.el.querySelectorAll('.plink').forEach(a => a.remove());
+    P.inner.innerHTML = ''; P.inner.appendChild(bentFull);
+    if (bentBase !== bentFull) P.inner.appendChild(bentBase);
+    P.sharp = null; P.sharpRes = 0;
+    P.full = bentFull; P.nolift = bentBase !== bentFull ? bentBase : null;
+    // edit boxes follow the bend too
+    P.images = images.map(m => { const ua = T.inv(m.x * W), ub = T.inv((m.x + m.w) * W);
+      return Object.assign({}, m, { x: Math.min(ua, ub) / W, w: Math.abs(ub - ua) / W }); });
+    P.sprites = sprites.map(s => {
+      const el = document.createElement('div'); el.className = 'sprite';
+      Object.assign(el.style, { left: s.r.x * 100 + '%', top: s.r.y * 100 + '%', width: s.r.w * 100 + '%', height: s.r.h * 100 + '%' });
+      P.inner.appendChild(el);
+      const sp = { el, r: s.r, n: P.n, idx: s.m.idx, order: s.order, side: bi % 2 === 1 ? 'left' : 'right' };
+      const sl = slidesOf(P.n, s.m.idx);
+      if (sl && s.surls && s.surls.length) { el.appendChild(buildReel(sp, s.canvas, s.surls, sl)); return sp; }
+      el.appendChild(s.canvas);
+      const vs = videoOf(P.n, s.m.idx);
+      if (vs && s.vurl) {
+        // the still picture stays underneath as the poster until the clip has a frame to show
+        const v = document.createElement('video');
+        v.src = s.vurl; v.muted = true; v.loop = vs.loop !== false; v.playsInline = true; v.preload = 'auto';
+        v.addEventListener('loadeddata', () => v.classList.add('ready'));
+        el.appendChild(v); sp.video = v; sp.sound = !!vs.sound;
+        if (vs.sound) {
+          const b = document.createElement('button'); b.className = 'vbtn'; b.title = 'Sound on/off'; b.textContent = '🔇';
+          ['mousedown', 'touchstart', 'pointerdown'].forEach(ev => b.addEventListener(ev, e => e.stopPropagation()));
+          b.addEventListener('click', e => { e.stopPropagation(); v.muted = !v.muted; b.textContent = v.muted ? '🔇' : '🔊'; if (v.paused) v.play().catch(() => {}); });
+          el.appendChild(b); sp.btn = b;
+        }
+      }
+      return sp;
+    });
+    for (const L of links) {
+      const a = document.createElement('div'); a.className = 'plink';
+      Object.assign(a.style, { left: L.x * 100 + '%', top: L.y * 100 + '%', width: L.w * 100 + '%', height: L.h * 100 + '%' });
+      a.title = L.target.url ? L.target.url : 'Go to linked page';
+      ['mousedown', 'touchstart', 'pointerdown'].forEach(ev => a.addEventListener(ev, e => e.stopPropagation()));
+      a.addEventListener('click', e => { e.stopPropagation(); followLink(L.target); });
+      P.el.appendChild(a);
+    }
+    P.rendered = true;
+    resetPage(P);
+    drawBoxes(P);
+    if (visibleIdx().includes(bi)) { playPage(P, editMode && !preview); sharpenSoon(); }
+    drawHits(P, bi);
+  } catch (e) { console.error(e); }
+  finally { if (gen === renderGen) P.rendering = false; }
+}
+
+// ---------- links ----------
+function goToPdfPage(n) {
+  if (!flip) return;
+  n = Math.max(1, Math.min(pdf.numPages, +n || 1));
+  const bi = book.findIndex(P => P.n === n); if (bi < 0) return;
+  if (visibleIdx().includes(bi)) return;
+  const cur = flip.getCurrentPageIndex();
+  if (Math.abs(bi - cur) <= 2) flip.flip(bi);        // the next spread: turn the page
+  else { flip.turnToPage(bi); settle(); }            // further away: jump straight there
+}
+async function followLink(tg) {
+  if (tg.url) { window.open(tg.url, '_blank', 'noopener'); return; }
+  try {
+    let dest = tg.dest;
+    if (typeof dest === 'string') dest = await pdf.getDestination(dest);
+    if (!Array.isArray(dest)) return;
+    const ref = dest[0];
+    const idx = (ref && typeof ref === 'object') ? await pdf.getPageIndex(ref) : (Number.isInteger(ref) ? ref : -1);
+    if (idx >= 0) goToPdfPage(idx + 1);
+  } catch (e) { console.error(e); }
+}
+
+// ---------- animation ----------
+function startState(s) {
+  if (!animates(s.n, s.idx)) return { t: 'none', o: 1 };
+  let eff = effectFor(s.n, s.idx), r = s.r;
+  if (eff === 'auto') { const cx = r.x + r.w / 2; eff = Math.abs(cx - 0.5) < 0.04 ? s.side : (cx < 0.5 ? 'left' : 'right'); }
+  switch (eff) {
+    case 'left':   return { t: `translateX(${-((r.x + r.w) / r.w * 100 + 4)}%)`, o: 1 };
+    case 'right':  return { t: `translateX(${(1 - r.x) / r.w * 100 + 4}%)`, o: 1 };
+    case 'top':    return { t: `translateY(${-((r.y + r.h) / r.h * 100 + 4)}%)`, o: 1 };
+    case 'bottom': return { t: `translateY(${(1 - r.y) / r.h * 100 + 4}%)`, o: 1 };
+    case 'zoom':   return { t: 'scale(.55)', o: 0 };
+    default:       return { t: 'none', o: 0 };   // fade
+  }
+}
+// Once the pictures have landed, show the page exactly as exported (true stacking: text and effects
+// over pictures) and hide the moving copies. Videos and slideshows stay on their own layer.
+function showFull(P, on) {
+  if (!P || !P.nolift) return;
+  P.full.style.visibility = on ? 'visible' : 'hidden';
+  if (P.sharp) P.sharp.style.visibility = P.full.style.visibility;
+  P.nolift.style.visibility = on ? 'hidden' : 'visible';
+  for (const s of P.sprites) if (!s.video && !s.reel) s.el.style.visibility = on ? 'hidden' : 'visible';
+}
+const effCache = new WeakMap();
+function isSoftEffect(img) {
+  if (!img || typeof img !== 'object') return false;
+  // canvases are scratch surfaces the PDF engine reuses for different images, so only cache bitmaps
+  const cacheable = typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap;
+  if (cacheable && effCache.has(img)) return effCache.get(img);
+  let soft = false;
+  try {
+    const s = 48, c = document.createElement('canvas'); c.width = c.height = s;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, s, s);
+    const d = x.getImageData(0, 0, s, s).data; let vis = 0, solid = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 8) { vis++; if (d[i] >= 245) solid++; }
+    soft = vis > 0 && solid / vis < 0.5;   // mostly semi-transparent: a shadow or glow, not a picture
+  } catch (e) {}
+  if (cacheable) effCache.set(img, soft);
+  return soft;
+}
+function resetPage(P) {
+  if (!P) return;
+  P.played = false;
+  clearTimeout(P.settleT); showFull(P, false);
+  stopVideos(P);
+  P.sprites.forEach(s => { if (s.video) { try { s.video.currentTime = 0; } catch (e) {} } });
+  for (const s of P.sprites) { const st = startState(s); s.el.style.transition = 'none'; s.el.style.transform = st.t; s.el.style.opacity = st.o; }
+}
+function playPage(P, instant) {
+  if (!P || P.played || !P.rendered) return;
+  P.played = true;
+  const d = settings.duration;
+  let end = 0;
+  for (const s of P.sprites) {
+    void s.el.offsetWidth;
+    const delay = s.order * settings.stagger + (+(settings.pics[key(s.n, s.idx)] || {}).delay || 0);
+    s.el.style.transition = instant ? 'none'
+      : `transform ${d}s cubic-bezier(.16,.84,.3,1) ${delay}s, opacity ${d * 0.8}s ease ${delay}s`;
+    s.el.style.transform = 'none'; s.el.style.opacity = 1;
+    if (!s.video && !s.reel) end = Math.max(end, delay + d);
+    if (s.reel) { const R = s.reel; clearTimeout(s.vt); s.vt = setTimeout(() => reelStart(R), instant ? 0 : (delay + settings.duration) * 1000); }
+    if (s.video) {
+      const v = s.video;
+      clearTimeout(s.vt);
+      s.vt = setTimeout(() => {
+        v.muted = !s.sound;
+        v.play().then(() => { if (s.btn) s.btn.textContent = v.muted ? '🔇' : '🔊'; })
+          .catch(() => { v.muted = true; if (s.btn) s.btn.textContent = '🔇'; v.play().catch(() => {}); });   // browsers block sound until the reader clicks
+      }, instant ? 0 : delay * 1000);
+    }
+  }
+  clearTimeout(P.settleT);
+  if (instant) showFull(P, true); else P.settleT = setTimeout(() => showFull(P, true), end * 1000 + 80);
+}
+function replayVisible() {
+  const vis = visibleIdx().map(i => book[i]);
+  vis.forEach(resetPage);
+  requestAnimationFrame(() => requestAnimationFrame(() => vis.forEach(P => playPage(P, false))));
+}
+function rerender(filter, preview) {
+  book.forEach((P, i) => { if (P.n != null && (!filter || filter(P))) { P.rendered = false; P.rendering = false; renderPage(i, preview); } });
+}
+
+// ---------- edit mode ----------
+function drawBoxes(P) {
+  P.inner.querySelectorAll('.ibox').forEach(b => b.remove());
+  if (!editMode || !P.rendered) return;
+  P.images.forEach((m, j) => {
+    const sp = P.sprites.find(s => s.idx === m.idx), r = sp ? sp.r : m;
+    const b = document.createElement('div');
+    b.className = 'ibox' + (animates(P.n, m.idx) ? '' : ' off') + (selected && selected.n === P.n && selected.idx === m.idx ? ' sel' : '');
+    Object.assign(b.style, { left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' });
+    b.innerHTML = '<span>' + (slidesOf(P.n, m.idx) ? '🖼 ' : videoOf(P.n, m.idx) ? '🎬 ' : '') + (j + 1) + '</span>';
+    const stop = e => e.stopPropagation();
+    ['mousedown', 'touchstart', 'pointerdown'].forEach(ev => b.addEventListener(ev, stop));
+    b.addEventListener('click', e => { e.stopPropagation(); selected = { n: P.n, idx: m.idx, num: j + 1 }; syncPanel(); book.forEach(drawBoxes); });
+    P.inner.appendChild(b);
+  });
+}
+function fillSelect(sel, withDefault) {
+  sel.innerHTML = (withDefault ? '<option value="">Use default</option>' : '') +
+    Object.entries(EFFECTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+}
+function syncPanel() {
+  if (!selected) $('slideCol').hidden = true;
+  $('defEffect').value = settings.effect;
+  $('speed').value = settings.duration; $('speedVal').textContent = settings.duration.toFixed(1) + ' s';
+  $('stagger').value = settings.stagger; $('staggerVal').textContent = settings.stagger.toFixed(2) + ' s';
+  $('selNone').hidden = !!selected; $('selBox').hidden = !selected;
+  if (selected) {
+    const p = settings.pics[key(selected.n, selected.idx)] || {};
+    $('selName').textContent = 'Page ' + selected.n + ', picture ' + selected.num;
+    $('selEffect').value = p.effect || ''; $('selDelay').value = p.delay || 0;
+    const sl = p.slides;
+    $('slideCol').hidden = false;
+    $('selSlides').textContent = sl ? (sl.count + 1) + ' (your picture + ' + sl.count + ')' : 'None';
+    $('slDelBtn').hidden = !sl; $('slOpts').hidden = !sl;
+    $('slAddBtn').textContent = sl ? '🖼 Change images…' : '🖼 Replace with slideshow…';
+    if (sl) {
+      $('slEvery').value = sl.every || 3; $('slTrans').value = sl.transition || 'slide';
+      const names = ['Your picture', ...(sl.names || [])];
+      const sig = selKey() + '|' + names.join('|'), box = $('slideLinks');
+      if (box.dataset.sig === sig) {   // same images: just refresh values, never replace a box being typed in
+        box.querySelectorAll('input').forEach(inp => { if (inp !== document.activeElement) inp.value = (sl.links || [])[+inp.dataset.j] || ''; });
+      } else {
+      box.dataset.sig = sig;
+      $('slideLinks').innerHTML = names.map((nm, j) => `<div class="row"><span>${j + 1}. ${nm.replace(/[<>&"]/g, '')}</span><input type="number" min="1" max="${pdf.numPages}" data-j="${j}" value="${(sl.links || [])[j] || ''}" style="width:64px" placeholder="—"></div>`).join('');
+      $('slideLinks').querySelectorAll('input').forEach(inp => inp.onchange = () => updateVideo(q => {
+        const links = (q.slides.links || []).slice(); const v = parseInt(inp.value, 10);
+        links[+inp.dataset.j] = v >= 1 && v <= pdf.numPages ? v : null; q.slides = Object.assign({}, q.slides, { links });
+      }));
+      }
+    }
+    const v = p.video;
+    $('selVid').textContent = v ? v.name : 'None — the still picture is shown';
+    $('vidDelBtn').hidden = !v; $('vidOpts').hidden = !v;
+    $('vidAddBtn').textContent = v ? '🎬 Change video…' : '🎬 Replace with video…';
+    if (v) { $('vidSound').checked = !!v.sound; $('vidLoop').checked = v.loop !== false; }
+  }
+  $('editBtn').classList.toggle('on', editMode);
+}
+function setPic(field, value) {
+  if (!selected) return;
+  const k = key(selected.n, selected.idx), p = Object.assign({}, settings.pics[k]);
+  if (value === '' || value === 0) delete p[field]; else p[field] = value;
+  if (Object.keys(p).length) settings.pics[k] = p; else delete settings.pics[k];
+  save();
+  const n = selected.n;
+  if (field === 'effect') rerender(P => P.n === n, true); else replayVisible();
+}
+function toggleEdit() {
+  if (shared || !pdf) return;
+  editMode = !editMode; $('panel').hidden = !editMode;
+  document.body.classList.toggle('editing', editMode);
+  if (!editMode) selected = null;
+  syncPanel();
+  const keep = flip ? flip.getCurrentPageIndex() : 0;
+  requestAnimationFrame(() => buildBook(keep));
+}
+
+// ---------- files ----------
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+const safeName = s => (s || 'flipbook').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'flipbook';
+function toB64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
+function fromB64(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+
+function blobToDataURL(b) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); }); }
+async function saveShareable() {
+  if (!pdf) return;
+  const videos = {}; let vbytes = 0;
+  for (const [k, p] of Object.entries(settings.pics)) {
+    if (!p.video) continue;
+    try { const u = await videoURL(k); if (!u) continue; const b = await (await fetch(u)).blob(); vbytes += b.size; videos[k] = await blobToDataURL(b); } catch (e) { console.error(e); }
+  }
+  const slides = {};
+  for (const [k, p] of Object.entries(settings.pics)) {
+    if (!p.slides) continue;
+    try { const urls = await slideImageURLs(k, p.slides.count); slides[k] = [];
+      for (const u of urls) { const b = await (await fetch(u)).blob(); vbytes += b.size; slides[k].push(await blobToDataURL(b)); } } catch (e) { console.error(e); }
+  }
+  if (Object.keys(videos).length || Object.keys(slides).length) toast('Adding videos and slideshow images, ' + (vbytes / 1048576).toFixed(1) + ' MB…');
+  // Only what a reader needs: no file names, no history, no searches, no reading position.
+  const clean = JSON.parse(JSON.stringify(settings));
+  for (const p of Object.values(clean.pics)) { if (p.video) p.video.name = 'Video'; if (p.slides) delete p.slides.names; }
+  const data = { name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, videos, slides, pdf: toB64(pdfBytes) };
+  const tag = '<script id="embedded" type="application/json">' + JSON.stringify(data).replace(/</g, '\\u003c') + '<\/script>\n';
+  const close = '</' + 'body>', pos = SOURCE.lastIndexOf(close);
+  const out = new Blob([SOURCE.slice(0, pos) + tag + SOURCE.slice(pos)], { type: 'text/html' });
+  download(out, safeName(docTitle) + ' flipbook.html');
+  toast('Shareable copy saved to your downloads (' + (out.size / 1048576).toFixed(1) + ' MB)');
+}
+
+// ---------- wiring ----------
+fillSelect($('selEffect'), true); fillSelect($('defEffect'), false);
+$('fileInput').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
+$('prevArrow').onclick = () => flip && flip.flipPrev();
+$('nextArrow').onclick = () => flip && flip.flipNext();
+$('backCover').onchange = () => { if (pdf) buildBook(0); };
+$('animOn').onchange = e => { settings.enabled = e.target.checked; save(); rerender(); book.forEach(drawBoxes); };
+$('editBtn').onclick = toggleEdit;
+$('shareBtn').onclick = saveShareable;
+$('thumbsBtn').onclick = () => showSide(side === 'thumbs' ? '' : 'thumbs');
+$('tocBtn').onclick = () => showSide(side === 'toc' ? '' : 'toc');
+$('findBtn').onclick = () => showSide(side === 'find' ? '' : 'find');
+$('thumbsClose').onclick = () => showSide('');
+try { const m = localStorage.getItem('fbanim:side'); if (m === 'thumbs' || m === 'toc') showSide(m, false); } catch (e) {}
+$('btnPrev').onclick = () => flip && flip.flipPrev();
+$('btnNext').onclick = () => flip && flip.flipNext();
+$('btnFront').onclick = () => { if (flip) { flip.turnToPage(0); settle(); } };
+$('btnBack').onclick = () => { if (flip) { flip.turnToPage(book.length - 1); settle(); } };
+const switchBinding = b => { if (shared) return; setBinding(b); if (flip) buildBook(flip.getCurrentPageIndex()); };
+document.querySelectorAll('[data-bind]').forEach(b => b.onclick = () => switchBinding(b.dataset.bind));
+$('pickBook').onclick = () => switchBinding('book');
+$('pickMag').onclick = () => switchBinding('magazine');
+document.querySelectorAll('[data-fin]').forEach(b => b.onclick = () => setFinish(b.dataset.fin));
+$('stage').addEventListener('mousemove', e => {
+  const r = $('stage').getBoundingClientRect();
+  document.body.style.setProperty('--gx', (80 - (e.clientX - r.left) / r.width * 60) + '%');
+});
+$('openBtn').onclick = () => showLibrary(!document.body.classList.contains('library'));
+$('libClose').onclick = () => showLibrary(false);
+$('chooseBtn').onclick = chooseFile;
+const setCover = px => document.body.style.setProperty('--cover', px + 'px');
+$('coverSize').value = Math.max(160, Math.min(800, +pref('coverSize', 420) || 420)); setCover($('coverSize').value);
+$('coverSize').oninput = e => setCover(e.target.value);
+$('coverSize').onchange = e => setPref('coverSize', e.target.value);
+$('findBox').oninput = () => { clearTimeout(findT); findT = setTimeout(runFind, 250); };
+$('findBox').onkeydown = e => {
+  if (e.key === 'Enter') { e.preventDefault(); if (hits.length) goHit(hitNow < 0 ? (e.shiftKey ? -1 : 0) : hitNow + (e.shiftKey ? -1 : 1)); }
+  else if (e.key === 'Escape' && !e.target.value) showSide('');
+};
+$('soundBtn').onclick = () => { setSound(!soundOn); if (soundOn) { lastTurn = 0; playTurn(); } };
+$('autoBtn').onclick = () => setAuto(!auto);
+$('autoEvery').onchange = e => { autoEvery = Math.max(2, Math.min(120, +e.target.value || 6)); e.target.value = autoEvery; setPref('autoEvery', autoEvery); armAuto(); };
+$('autoLoop').onchange = e => { autoLoop = e.target.checked; setPref('autoLoop', autoLoop ? '1' : '0'); };
+function showMenu(on) {
+  $('menu').hidden = !on;
+  if (on) {   // open right above its button, wherever that is on the screen
+    const b = $('menuBtn').getBoundingClientRect(), w = $('menu').offsetWidth;
+    $('menu').style.right = 'auto'; $('menu').style.left = Math.max(12, Math.min(innerWidth - w - 12, b.left + b.width / 2 - w / 2)) + 'px'; $('menu').style.bottom = innerHeight - b.top + 10 + 'px';
+  }
+  $('menuBtn').classList.toggle('on', on); $('menuBtn').setAttribute('aria-expanded', on); }
+$('menuBtn').onclick = () => showMenu($('menu').hidden);
+document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn, #clearDlg')) showMenu(false); }, true);
+for (const b of ['editBtn', 'shareBtn']) $(b).addEventListener('click', () => showMenu(false));
+function askClear() { showMenu(false); $('clrHist').checked = true; $('clrWork').checked = $('clrPrefs').checked = false; $('clrGo').disabled = false; $('clearDlg').showModal(); }
+$('clearBtn').onclick = $('clearLink').onclick = askClear;
+$('clrCancel').onclick = () => $('clearDlg').close();
+for (const c of ['clrHist', 'clrWork', 'clrPrefs']) $(c).onchange = () => { $('clrGo').disabled = !($('clrHist').checked || $('clrWork').checked || $('clrPrefs').checked); };
+$('clrGo').onclick = async () => {
+  const h = $('clrHist').checked, w = $('clrWork').checked, p = $('clrPrefs').checked;
+  $('clrGo').disabled = true;
+  try {
+    if (h) await clearHistory();
+    if (w) await clearWork();
+    if (p) for (const k of PREFS) localStorage.removeItem(k);
+  } catch (e) { console.error(e); $('clearDlg').close(); toast('Some of it could not be cleared. Please try again.'); return; }
+  $('clearDlg').close();
+  if (w || p) location.reload(); else toast('History cleared');   // start afresh, so nothing still open can be saved back
+};
+$('rememberOn').onchange = async e => { remember = e.target.checked; setPref('remember', remember ? '1' : '0'); if (!remember) { await clearHistory().catch(console.error); toast('History cleared, and nothing more will be remembered'); } else { histPaused = false; savePage(+$('pageInput').value); } };
+$('zoomBtn').onclick = () => showZoom(!zooming);
+$('zoomClose').onclick = () => showZoom(false);
+$('zoomIn').onclick = () => zoomStep(1);
+$('zoomOut').onclick = () => zoomStep(-1);
+$('zoomRange').oninput = e => zoomTo(e.target.value / 100);
+$('zoomRange').addEventListener('keydown', e => { if (/^(Arrow|Page|Home|End)/.test(e.key)) e.stopPropagation(); });
+$('zoomRange').addEventListener('pointerup', e => e.target.blur());
+// While zoomed in, dragging moves the page about. The page-turn library must not see those
+// mouse movements, or it would try to turn the page as well.
+const onControls = t => t.closest && t.closest('#zoomBar, .navArrow, #drop');
+for (const ev of ['mousedown', 'touchstart']) $('stage').addEventListener(ev, e => { if (zooming && zoom > 1 && !onControls(e.target)) e.stopPropagation(); }, { capture: true, passive: true });
+for (const ev of ['mousemove', 'touchmove']) window.addEventListener(ev, e => { if (zooming && zoom > 1) e.stopPropagation(); }, { capture: true, passive: true });
+let pan = null, panned = false;
+$('stage').addEventListener('pointerdown', e => {
+  panned = false;
+  if (!zooming || zoom <= 1 || e.button || onControls(e.target)) return;
+  pan = { id: e.pointerId, x: e.clientX, y: e.clientY, zx, zy };
+}, true);
+$('stage').addEventListener('pointermove', e => {
+  if (!pan || e.pointerId !== pan.id) return;
+  const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+  if (!panned) { if (Math.hypot(dx, dy) < 5) return; panned = true; $('stage').classList.add('panning'); try { $('stage').setPointerCapture(pan.id); } catch (x) {} }
+  zx = pan.zx + dx; zy = pan.zy + dy; zoomMove(false);
+}, true);
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { pan = null; $('stage').classList.remove('panning'); }, true);
+$('stage').addEventListener('click', e => { if (panned) { panned = false; e.stopPropagation(); e.preventDefault(); } }, true);   // a drag is not a click on a link
+$('stage').addEventListener('dragstart', e => e.preventDefault());
+$('fsBtn').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+$('selEffect').onchange = e => setPic('effect', e.target.value);
+$('selDelay').onchange = e => setPic('delay', Math.max(0, +e.target.value || 0));
+$('defEffect').onchange = e => { settings.effect = e.target.value; save(); rerender(null, true); };
+$('speed').oninput = e => { settings.duration = +e.target.value; syncPanel(); save(); };
+$('stagger').oninput = e => { settings.stagger = +e.target.value; syncPanel(); save(); };
+$('speed').onchange = $('stagger').onchange = replayVisible;
+$('replayBtn').onclick = replayVisible;
+$('saveSetBtn').onclick = () => download(new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' }), safeName(docTitle) + ' animations.json');
+$('loadSetBtn').onclick = () => $('settingsInput').click();
+$('settingsInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { settings = Object.assign(defaults(), JSON.parse(await f.text())); save(); $('animOn').checked = settings.enabled; syncPanel(); rerender(null, true); toast('Settings loaded'); }
+  catch (err) { toast('That file is not a settings file'); }
+};
+function selKey() { return selected ? key(selected.n, selected.idx) : null; }
+function updateVideo(fn) {
+  const k = selKey(); if (!k) return;
+  const p = Object.assign({}, settings.pics[k]); fn(p);
+  if (Object.keys(p).length) settings.pics[k] = p; else delete settings.pics[k];
+  save(); syncPanel(); const n = selected.n; rerender(P => P.n === n, true); book.forEach(drawBoxes);
+}
+$('slAddBtn').onclick = () => $('slidesInput').click();
+$('slidesInput').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = ''; const k = selKey(); if (!files.length || !k) return;
+  const old = (settings.pics[k] || {}).slides;
+  await deleteSlides(k, old && old.count);
+  if ((settings.pics[k] || {}).video) { if (vidURLs.has(k)) { URL.revokeObjectURL(vidURLs.get(k)); vidURLs.delete(k); } idbDo('readwrite', s => s.delete(vkey(k))).catch(() => {}); }
+  const urls = []; let stored = true;
+  for (let i = 0; i < files.length; i++) {
+    const b = new Blob([files[i]], { type: files[i].type || 'image/jpeg' }); urls.push(URL.createObjectURL(b));
+    try { await idbDo('readwrite', s => s.put(b, vkey(k) + '#s' + i)); } catch (err) { stored = false; }
+  }
+  if (!stored) toast('Slideshow added for this session only (the browser would not store it)');
+  slideURLs.set(k, urls);
+  updateVideo(p => { delete p.video;
+    p.slides = { count: files.length, names: files.map(f => f.name), every: (old && old.every) || 3, transition: (old && old.transition) || 'slide', links: [] }; });
+};
+$('slDelBtn').onclick = async () => {
+  const k = selKey(); if (!k) return;
+  await deleteSlides(k, ((settings.pics[k] || {}).slides || {}).count);
+  updateVideo(p => { delete p.slides; });
+};
+$('slEvery').onchange = e => updateVideo(p => { if (p.slides) p.slides = Object.assign({}, p.slides, { every: Math.max(1, +e.target.value || 3) }); });
+$('slTrans').onchange = e => updateVideo(p => { if (p.slides) p.slides = Object.assign({}, p.slides, { transition: e.target.value }); });
+$('vidAddBtn').onclick = () => $('videoInput').click();
+$('videoInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; const k = selKey(); if (!f || !k) return;
+  const blob = new Blob([f], { type: f.type || 'video/mp4' });
+  if (vidURLs.has(k)) URL.revokeObjectURL(vidURLs.get(k));
+  vidURLs.set(k, URL.createObjectURL(blob));
+  try { await idbDo('readwrite', s => s.put(blob, vkey(k))); }
+  catch (err) { toast('Video added for this session only (the browser would not store it)'); }
+  const oldS = (settings.pics[k] || {}).slides; if (oldS) await deleteSlides(k, oldS.count);
+  updateVideo(p => { delete p.slides; p.video = { name: f.name, sound: false, loop: true }; });
+};
+$('vidDelBtn').onclick = async () => {
+  const k = selKey(); if (!k) return;
+  if (vidURLs.has(k)) { URL.revokeObjectURL(vidURLs.get(k)); vidURLs.delete(k); }
+  try { await idbDo('readwrite', s => s.delete(vkey(k))); } catch (e) {}
+  updateVideo(p => { delete p.video; });
+};
+$('vidSound').onchange = e => updateVideo(p => { if (p.video) p.video = Object.assign({}, p.video, { sound: e.target.checked }); });
+$('vidLoop').onchange = e => updateVideo(p => { if (p.video) p.video = Object.assign({}, p.video, { loop: e.target.checked }); });
+$('resetSetBtn').onclick = () => { if (!confirmReset()) return;
+  for (const [k, p] of Object.entries(settings.pics)) if (p.slides) deleteSlides(k, p.slides.count);
+  for (const [k, p] of Object.entries(settings.pics)) if (p.video) { idbDo('readwrite', s => s.delete(vkey(k))).catch(() => {}); if (vidURLs.has(k)) { URL.revokeObjectURL(vidURLs.get(k)); vidURLs.delete(k); } }
+  settings = defaults(); save(); $('animOn').checked = true; selected = null; syncPanel(); rerender(null, true); };
+function confirmReset() { return window.confirm('Reset every picture to the default animation? Any videos and slideshows you added will be removed.'); }
+
+$('pageInput').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !flip) return;
+  const n = Math.max(1, Math.min(pdf.numPages, parseInt(e.target.value, 10) || 1));
+  const bi = book.findIndex(P => P.n === n);
+  flip.turnToPage(bi); settle(); e.target.blur();
+});
+document.addEventListener('keydown', e => {
+  const ae = document.activeElement, lib = document.body.classList.contains('library');
+  if ($('clearDlg').open) return;
+  if (e.key === 'Escape' && !$('menu').hidden) { showMenu(false); return; }
+  if (lib) { if (e.key === 'Escape') showLibrary(false); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && flip) { e.preventDefault(); if (side === 'find') { $('findBox').focus(); $('findBox').select(); } else showSide('find'); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;   // leave the browser's own shortcuts alone
+  if (!flip || /SELECT|TEXTAREA/.test(ae.tagName) || (ae.tagName === 'INPUT' && !/checkbox|range/.test(ae.type))) return;
+  if (e.key === 'ArrowRight' || e.key === 'PageDown') flip.flipNext();
+  else if (e.key === 'ArrowLeft' || e.key === 'PageUp') flip.flipPrev();
+  else if (e.key === 'Home') { flip.turnToPage(0); settle(); }
+  else if (e.key === 'End') { flip.turnToPage(book.length - 1); settle(); }
+  else if (e.key === 'f' || e.key === 'F') $('fsBtn').click();
+  else if (e.key === 'e' || e.key === 'E') toggleEdit();
+  else if (e.key === 'r' || e.key === 'R') replayVisible();
+  else if (e.key === 'g' || e.key === 'G') setFinish(finish === 'glossy' ? 'matte' : 'glossy');
+  else if (e.key === 'm' || e.key === 'M') switchBinding(binding === 'magazine' ? 'book' : 'magazine');
+  else if (e.key === 's' || e.key === 'S' || e.key === '/') { e.preventDefault(); $('findBtn').click(); }
+  else if (e.key === 'p' || e.key === 'P') $('autoBtn').click();
+  else if ((e.key === 'o' || e.key === 'O') && !shared) $('openBtn').click();
+  else if (e.key === 't' || e.key === 'T') $('thumbsBtn').click();
+  else if (e.key === 'z' || e.key === 'Z') { if (!e.ctrlKey && !e.metaKey) $('zoomBtn').click(); }
+  else if (e.key === 'Escape') showZoom(false);
+  else if ((e.key === '+' || e.key === '=') && !e.ctrlKey && !e.metaKey) zoomStep(1);
+  else if (e.key === '-' && !e.ctrlKey && !e.metaKey) zoomStep(-1);
+  else if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !$('tocBtn').hidden) $('tocBtn').click();
+});
+let wheelT = 0;
+$('stage').addEventListener('wheel', e => {
+  if (!flip || e.target.closest('#drop')) return; e.preventDefault();
+  if (zooming || e.ctrlKey) {   // the wheel zooms towards the pointer; Ctrl+wheel or a trackpad pinch starts it
+    const r = $('stage').getBoundingClientRect(), dy = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
+    if (!zooming) { if (dy > 0) return; showZoom(true, 1.01); }
+    zoomTo(zoom * Math.exp(-Math.max(-150, Math.min(150, dy)) * (e.ctrlKey && Math.abs(dy) < 40 ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+    return;
+  }
+  const now = Date.now(); if (now - wheelT < 450) return; wheelT = now;
+  e.deltaY > 0 ? flip.flipNext() : flip.flipPrev();
+}, { passive: false });
+
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (shared) return; drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => document.addEventListener(ev, e => {
+  e.preventDefault(); if (ev === 'dragleave' && e.relatedTarget) return;
+  drop.classList.remove('over');
+}));
+document.addEventListener('drop', async e => {
+  if (shared) return;
+  const file = e.dataTransfer.files[0], it = e.dataTransfer.items && e.dataTransfer.items[0];
+  let h = null; try { const hp = it && it.getAsFileSystemHandle && it.getAsFileSystemHandle(); if (hp) h = await hp; } catch (x) {}
+  openFile(file, h && h.kind === 'file' ? h : null);
+});
+
+let rT;
+// Rebuild when the reading area changes size: window resizes, or the editor panel growing or shrinking.
+let lastStage = '';
+new ResizeObserver(() => {
+  const st = $('stage'), sz = st.clientWidth + 'x' + st.clientHeight;
+  if (sz === lastStage) return; lastStage = sz;
+  clearTimeout(rT); rT = setTimeout(() => { if (flip) buildBook(flip.getCurrentPageIndex()); }, 200);
+}).observe($('stage'));
+
+// A shareable copy carries its PDF and settings inside it and opens straight to the book.
+document.addEventListener('DOMContentLoaded', () => {
+  const emb = $('embedded');
+  setFinish(finish, false); setBinding(binding, false); setSound(soundOn, false);
+  $('autoEvery').value = autoEvery; $('autoLoop').checked = autoLoop; $('rememberOn').checked = remember;
+  if (!emb) { syncPanel(); showRecents(); return; }
+  try {
+    const d = JSON.parse(emb.textContent);
+    shared = true; document.body.classList.add('shared'); showSide('', false);
+    settings = Object.assign(defaults(), d.settings || {});
+    const fromDataURL = du => new Blob([fromB64(du.slice(du.indexOf(',') + 1))], { type: du.slice(5, du.indexOf(';')) || 'image/jpeg' });
+    for (const [k, list] of Object.entries(d.slides || {})) slideURLs.set(k, list.map(du => URL.createObjectURL(fromDataURL(du))));
+    for (const [k, du] of Object.entries(d.videos || {})) {
+      const comma = du.indexOf(','), mime = du.slice(5, du.indexOf(';'));
+      vidURLs.set(k, URL.createObjectURL(new Blob([fromB64(du.slice(comma + 1))], { type: mime || 'video/mp4' })));
+    }
+    setFinish(d.finish || 'glossy', false); setBinding(d.binding || 'book', false); setSound(d.sound !== false, false);
+    if (d.auto) { autoEvery = d.auto.every || 6; autoLoop = d.auto.loop !== false; $('autoEvery').value = autoEvery; $('autoLoop').checked = autoLoop; }
+    $('backCover').checked = d.backCover !== false;
+    openBytes(fromB64(d.pdf), d.name, null);
+  } catch (e) { console.error(e); }
+});
+})();
