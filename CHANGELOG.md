@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 – 17 December 2026
+
+- Favourites: star a magazine on its cover or while reading (V). They sit in their own tab beside Recent, with no limit
+- Clear favourites separately from viewing history
+- If a file has been moved or renamed, the viewer asks you to find it and keeps your star and page
+- Windows icon for desktop shortcuts
+
 ## 1.0.0 – 16 December 2026
 
 First version under the LuxFolio name.

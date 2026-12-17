@@ -22,7 +22,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 - Zoom up to 400% that stays sharp
 - Auto-play and page-turn sound
 - Pictures that slide into place, and pictures you can swap for a video or slideshow
-- Recent magazines, reopened at the page you left
+- Recent magazines and favourites, reopened at the page you left
 - Saves a shareable copy: one HTML file with the PDF built in
 
 | Key | Does |
@@ -31,6 +31,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 | Home / End | Front and back cover |
 | C, T, S | Contents, thumbnails, search |
 | Z | Zoom |
+| V | Add to or remove from favourites |
 | P | Auto-play |
 | M, G | Magazine or book, glossy or matte |
 | F | Full screen |
@@ -38,9 +39,9 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 
 ## Privacy
 
-Nothing is sent anywhere. Recent magazines, reading positions, animations, videos and preferences are kept in your own browser, and **Settings > Clear history** removes them. Searches are never saved.
+Nothing is sent anywhere. Recent magazines, favourites, reading positions, animations, videos and preferences are kept in your own browser, and **Settings > Clear history and favourites** removes them. Searches are never saved.
 
-A shareable copy contains the PDF, its animations and any videos or slideshow pictures you added. It contains no history and no original file names. Details stored inside those files, such as an author name in the PDF or a location in a photo, are still there.
+A shareable copy contains the PDF, its animations and any videos or slideshow pictures you added. It contains no history, no favourites and no original file names. Details stored inside those files, such as an author name in the PDF or a location in a photo, are still there.
 
 ## Change it
 

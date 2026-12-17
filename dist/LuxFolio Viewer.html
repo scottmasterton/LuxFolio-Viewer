@@ -232,7 +232,15 @@
   #menu .wide { width: 100%; background: rgba(255,255,255,.06); margin-top: 6px; }
   #recents { display: flex; flex-direction: column; align-items: center; gap: 14px; margin: 76px 0 40px; max-width: 94%; }
   #recents .rh { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); }
-  #recents .rh button { font-size: 12.5px; color: var(--muted); padding: 5px 9px; }
+  #recents .rh #clearLink { font-size: 12.5px; color: var(--muted); padding: 5px 9px; }
+  #recents .rh { flex-wrap: wrap; justify-content: center; }
+  #tabFav svg { width: 15px; height: 15px; fill: currentColor; }
+  #recentList .empty { color: var(--muted); font-size: 15px; padding: 46px 20px; max-width: 420px; line-height: 1.5; text-align: center; }
+  .rcard .star { position: absolute; right: calc(16px + var(--cover, 420px) * .036); top: calc(var(--cover, 420px) - 38px); width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 50%; background: rgba(18,15,13,.84); }
+  .rcard .star:hover { background: #000; }
+  .rcard .star svg, .starBtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; display: block; }
+  .rcard .star.faved { color: var(--accent); } .rcard .star.faved svg, .starBtn.faved svg { fill: currentColor; }
+  .rcard.gone .go { opacity: .35; }
   #recentList { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
   #recents .rh label { display: flex; align-items: center; gap: 8px; margin: 0 4px 0 14px; font-size: 12.5px; color: var(--muted); } #recents .rh input { width: 130px; cursor: pointer; }
   .rcard { position: relative; width: calc(var(--cover, 420px) * .78 + 16px); max-width: 88vw; }
@@ -283,9 +291,9 @@
     </div>
     <div><span id="pickText"></span> Drag and drop one here, or</div>
     <button id="chooseBtn" class="primary">Choose PDF…</button>
-    <div id="recents" hidden><div class="rh">Recent magazines <label>Size <input type="range" id="coverSize" min="160" max="800" step="20" value="420" aria-label="Cover size"></label><button id="clearLink">Clear history…</button></div><div id="recentList"></div></div>
+    <div id="recents" hidden><div class="rh"><span class="bindPick" role="group" aria-label="Show"><button id="tabRecent">Recent</button><button id="tabFav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.1 6.3 20.3l1.2-6.4L2.8 9.5l6.4-.8z"/></svg><span>Favourites</span></button></span> <label>Size <input type="range" id="coverSize" min="160" max="800" step="20" value="420" aria-label="Cover size"></label><button id="clearLink">Clear…</button></div><div id="recentList"></div></div>
     <button id="libClose" title="Back to reading (Esc)">× Back to reading</button>
-    <div class="hint">← → turn pages · Home / End covers · C contents · T thumbnails · S search · Z zoom · P auto-play · F full screen<br>
+    <div class="hint">← → turn pages · Home / End covers · C contents · T thumbnails · S search · V favourite · Z zoom · P auto-play · F full screen<br>
       Everything else is under ⚙ Settings.</div>
   </div>
   <div id="progress"><div id="progressText">Loading…</div><div class="barOuter"><div class="barInner" id="progressBar"></div></div></div>
@@ -357,6 +365,7 @@
     <button id="btnNext" title="Next (→)" aria-label="Next page"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5 12 9l-5.5 5.5"/></svg></button>
     <button id="btnBack" title="Back cover (End)" aria-label="Back cover"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5v11M4 3.5 10.5 9 4 14.5z"/></svg></button>
   </div>
+  <div class="grp needsBook edit-only"><button id="favBtn" class="starBtn" title="Add to favourites (V)" aria-label="Add to favourites" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.1 6.3 20.3l1.2-6.4L2.8 9.5l6.4-.8z"/></svg></button></div>
   <div class="grp needsBook">
     <button id="zoomBtn" title="Zoom in (Z)" aria-label="Zoom" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.6" cy="7.6" r="5.4"/><path d="M11.7 11.7 16.5 16.5"/><path d="M5.4 7.6h4.4M7.6 5.4v4.4"/></svg></button>
     <button id="autoBtn" title="Turn the pages automatically (P)" aria-pressed="false">▶ Auto-play</button>
@@ -381,14 +390,15 @@
   </div>
   <div class="edit-only">
     <h4>Privacy</h4>
-    <label class="opt"><input type="checkbox" id="rememberOn"> <span>Remember recent magazines and my place<br><small style="color:var(--muted)">Turning this off clears them too</small></span></label>
-    <button id="clearBtn" class="wide">🧹 Clear history…</button>
+    <label class="opt"><input type="checkbox" id="rememberOn"> <span>Remember recent magazines and my place<br><small style="color:var(--muted)">Turning this off clears them too. Favourites stay.</small></span></label>
+    <button id="clearBtn" class="wide">🧹 Clear history and favourites…</button>
   </div>
-  <div class="hint" style="text-align:center;margin-top:14px">LuxFolio Viewer 1.0.0</div>
+  <div class="hint" style="text-align:center;margin-top:14px">LuxFolio Viewer 1.1.0</div>
 </div>
 <dialog id="clearDlg" aria-labelledby="clearHd">
-  <h3 id="clearHd">Clear history</h3>
-  <label><input type="checkbox" id="clrHist"> <span>Viewing history<small>Recent magazines, their covers, and the page you reached in each PDF.</small></span></label>
+  <h3 id="clearHd">Clear history and favourites</h3>
+  <label><input type="checkbox" id="clrHist"> <span>Viewing history<small>Recent magazines, their covers, and the page you reached in them.</small></span></label>
+  <label><input type="checkbox" id="clrFav"> <span>Favourites<span id="clrFavN"></span><small>Every star, with its cover, file name and page.</small></span></label>
   <label><input type="checkbox" id="clrWork"> <span>Animations, videos and slideshows<small>Everything you've set up for your PDFs in this browser, along with the names of those PDFs. Includes older versions of the viewer. This can't be undone.</small></span></label>
   <label><input type="checkbox" id="clrPrefs"> <span>Viewer preferences<small>Style, finish, sound and auto-play go back to normal.</small></span></label>
   <p>Searches are never saved. Your PDF files are not touched.</p>
@@ -618,7 +628,12 @@ async function openFile(file, handle) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   forgetVideoURLs();
   const sKey = 'fbanim:' + file.name + ':' + file.size;
-  if (await openBytes(bytes, file.name, sKey)) addRecent(sKey, file.name, handle);
+  const wanted = findAgain; findAgain = null; docHandle = handle || null;
+  if (!await openBytes(bytes, file.name, sKey)) return;
+  if (wanted && wanted.key !== sKey && (wanted.name === file.name || wanted.pages === pdf.numPages)) {   // found again under a new name
+    const n = savedPage(wanted.key); await moveRec(wanted.key, sKey).catch(console.error); if (n > 1 && n <= pdf.numPages) goToPdfPage(n);
+  }
+  markFav(); addRecent(sKey, file.name, handle);
 }
 async function openBytes(bytes, name, sKey) {
   showProgress('Opening ' + (name || 'PDF') + '…', 0.1);
@@ -859,10 +874,11 @@ function drawHits(P, bi) {
   } });
 }
 
-// ---------- history: recent magazines and the page reached ----------
+// ---------- history: recent magazines and the page reached, and favourites ----------
 // Kept only in this browser. Never recorded by a shareable copy, and never written into one.
-const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|';
-const recentRange = () => IDBKeyRange.bound(RECENT, RECENT + '\uffff');
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
+const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
+let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
 const setPref = (k, v) => { if (!shared) try { localStorage.setItem('fbanim:' + k, v); } catch (e) {} };
 let remember = pref('remember', '1') !== '0', histPaused = false;   // histPaused: history was just cleared, so leave the open PDF out of it
@@ -870,76 +886,159 @@ const recording = () => !shared && remember && !histPaused;
 function positions() { try { return JSON.parse(localStorage.getItem(POS)) || {}; } catch (e) { return {}; } }
 function savedPage(k) { return (!shared && remember && (positions()[k] || {}).n) || 1; }
 function savePage(n) {
-  if (!recording() || !storeKey || !n) return;
+  if (shared || !remember || (histPaused && !favKeys.has(storeKey)) || !storeKey || !n) return;
   const p = positions(); if (p[storeKey] && p[storeKey].n === n) return;
   p[storeKey] = { n, t: Date.now() };
-  for (const k of Object.keys(p).sort((a, b) => p[b].t - p[a].t).slice(100)) delete p[k];
+  for (const k of Object.keys(p).sort((a, b) => p[b].t - p[a].t).slice(100)) if (!favKeys.has(k)) delete p[k];
   try { localStorage.setItem(POS, JSON.stringify(p)); } catch (e) {}
 }
-function forgetPage(k) { const p = positions(); delete p[k]; try { localStorage.setItem(POS, JSON.stringify(p)); } catch (e) {} }
-async function addRecent(k, name, handle) {
-  if (!recording()) return;
+function writePositions(p) { try { if (Object.keys(p).length) localStorage.setItem(POS, JSON.stringify(p)); else localStorage.removeItem(POS); } catch (e) {} }
+function forgetPage(k) { const p = positions(); delete p[k]; writePositions(p); }
+// What the opening screen needs to show a PDF again: its cover, and where the file is (never a copy of it).
+async function describeDoc(k, name, handle) {
   const doc = pdf, rec = { key: k, name, title: docTitle, pages: doc.numPages, when: Date.now(), cover: '', handle: handle || null };
   try {
     const page = await doc.getPage(1), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(760 / v1.width, 960 / v1.height) });
     const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
     await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; rec.cover = c.toDataURL('image/jpeg', 0.8);
   } catch (e) {}
-  if (!recording() || storeKey !== k) return;
+  return storeKey === k && doc === pdf ? rec : null;
+}
+async function putRec(prefix, rec) {
+  try { await idbDo('readwrite', s => s.put(rec, prefix + rec.key)); }
+  catch (e) { rec.handle = null; await idbDo('readwrite', s => s.put(rec, prefix + rec.key)); }
+}
+async function addRecent(k, name, handle) {
+  if (shared || !(recording() || favKeys.has(k))) return;
+  const rec = await describeDoc(k, name, handle); if (!rec) return;
   try {
-    if (!handle) { const old = await idbDo('readonly', s => s.get(RECENT + k)); if (old && old.handle) rec.handle = old.handle; }
-    if (!recording()) return;
-    try { await idbDo('readwrite', s => s.put(rec, RECENT + k)); }
-    catch (e) { rec.handle = null; await idbDo('readwrite', s => s.put(rec, RECENT + k)); }
-    if (!recording()) await idbDo('readwrite', s => s.delete(RECENT + k));
+    const fav = await idbDo('readonly', s => s.get(FAV + k)), old = await idbDo('readonly', s => s.get(RECENT + k));
+    if (!rec.handle) rec.handle = (old && old.handle) || (fav && fav.handle) || null;
+    if (storeKey === k) docHandle = rec.handle;
+    if (recording()) { await putRec(RECENT, { ...rec }); if (!recording()) await idbDo('readwrite', s => s.delete(RECENT + k)); }
+    if (fav && favKeys.has(k)) { await putRec(FAV, { ...rec, when: fav.when }); if (!favKeys.has(k)) await idbDo('readwrite', s => s.delete(FAV + k)); }   // keep its cover and location fresh
   } catch (e) { console.error(e); }
   showRecents();
 }
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.1 6.3 20.3l1.2-6.4L2.8 9.5l6.4-.8z"/></svg>';
+function paintStar(b, on, title) {
+  b.classList.toggle('faved', on); b.setAttribute('aria-pressed', on);
+  b.title = on ? 'Remove from favourites' : 'Add to favourites'; b.setAttribute('aria-label', b.title + (title ? ': ' + title : ''));
+}
+function markFav() {
+  const on = !!storeKey && favKeys.has(storeKey); paintStar($('favBtn'), on); $('favBtn').title += ' (V)'; $('favBtn').classList.toggle('on', on);
+  $('tabFav').lastElementChild.textContent = 'Favourites' + (favKeys.size ? ' (' + favKeys.size + ')' : '');
+}
+// Favourites stay until their star is taken off or they are cleared, whatever happens to the history.
+async function setFav(rec, on) {
+  if (shared) return;
+  if (on) { favKeys.add(rec.key); await putRec(FAV, { ...rec, page: undefined, when: rec.favWhen || Date.now() }); if (rec.page > 1 && remember) { const p = positions(); if (!p[rec.key]) { p[rec.key] = { n: rec.page, t: Date.now() }; writePositions(p); } } }
+  else {
+    favKeys.delete(rec.key); rec.page = savedPage(rec.key); await idbDo('readwrite', s => s.delete(FAV + rec.key));
+    if (!await idbDo('readonly', s => s.get(RECENT + rec.key))) forgetPage(rec.key);   // nothing else is remembering it
+  }
+  markFav();
+}
+async function toggleDocFav() {
+  if (!pdf || shared) return;
+  const k = storeKey, on = !favKeys.has(k);
+  try {
+    if (on) { const rec = await describeDoc(k, fileName, docHandle); if (!rec) return; await setFav(rec, true); savePage(+$('pageInput').value); }
+    else await setFav({ key: k }, false);
+    toast(on ? 'Added to favourites' : 'Removed from favourites');
+  } catch (e) { console.error(e); favKeys[on ? 'delete' : 'add'](k); markFav(); toast('Could not change your favourites'); }
+}
+let listTab = pref('list', 'recent') === 'fav' ? 'fav' : 'recent';
 async function showRecents() {
-  const box = $('recentList'); let all = [];
-  if (!shared && remember) try { all = await idbDo('readonly', s => s.getAll(recentRange())); } catch (e) {}
-  all.sort((a, b) => b.when - a.when);
+  if (shared) return;
+  const box = $('recentList'); let all = [], favs = [];
+  try { favs = await idbDo('readonly', s => s.getAll(rangeOf(FAV))); if (remember) all = await idbDo('readonly', s => s.getAll(recentRange())); } catch (e) {}
+  favKeys = new Set(favs.map(f => f.key)); markFav();
+  all.sort((a, b) => b.when - a.when); favs.sort((a, b) => b.when - a.when);
   for (const old of all.splice(9)) idbDo('readwrite', s => s.delete(RECENT + old.key)).catch(() => {});
-  const pos = positions(); box.innerHTML = ''; $('recents').hidden = !all.length;
-  for (const rec of all) {
-    const card = document.createElement('div'), go = document.createElement('button'), rm = document.createElement('button');
+  $('recents').hidden = !all.length && !favs.length;
+  const inFav = listTab === 'fav', list = inFav ? favs : all;
+  for (const [id, on] of [['tabRecent', !inFav], ['tabFav', inFav]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
+  box.innerHTML = '';
+  if (!list.length) {
+    const d = document.createElement('div'); d.className = 'empty';
+    d.textContent = inFav ? 'No favourites yet. Click the star on a cover, or the star in the toolbar while you are reading.' : 'No recent magazines.';
+    box.appendChild(d); return;
+  }
+  for (const rec of list) {
+    const card = document.createElement('div'), go = document.createElement('button'), st = document.createElement('button');
     const cov = document.createElement('span'), nm = document.createElement('span'), at = document.createElement('span');
-    card.className = 'rcard'; go.className = 'go'; rm.className = 'rm'; cov.className = 'cover'; nm.className = 'nm'; at.className = 'at';
+    card.className = 'rcard'; go.className = 'go'; st.className = 'star'; cov.className = 'cover'; nm.className = 'nm'; at.className = 'at';
     if (rec.cover) { const im = new Image(); im.alt = ''; im.src = rec.cover; im.style.height = '100%'; im.style.objectFit = 'contain'; cov.appendChild(im); }
-    nm.textContent = rec.title; go.title = rec.name; at.textContent = 'Page ' + ((pos[rec.key] || {}).n || 1) + ' of ' + rec.pages;
+    nm.textContent = rec.title; go.title = rec.name; at.textContent = 'Page ' + savedPage(rec.key) + ' of ' + rec.pages;
     go.append(cov, nm, at); go.onclick = () => openRecent(rec);
-    rm.textContent = '×'; rm.title = 'Remove from history'; rm.setAttribute('aria-label', 'Remove ' + rec.title + ' from history');
-    rm.onclick = async () => { if (rec.key === storeKey) histPaused = true; forgetPage(rec.key); await idbDo('readwrite', s => s.delete(RECENT + rec.key)).catch(() => {}); showRecents(); };
-    card.append(go, rm); box.appendChild(card);
+    st.innerHTML = STAR; paintStar(st, favKeys.has(rec.key), rec.title);
+    if (inFav) rec.favWhen = rec.when;
+    // an unstarred favourite stays on screen until you leave the list, so a slip can be put right with a second click
+    st.onclick = async () => {
+      const on = !favKeys.has(rec.key);
+      try { await setFav(rec, on); } catch (e) { console.error(e); toast('Could not change your favourites'); showRecents(); return; }
+      paintStar(st, on, rec.title); card.classList.toggle('gone', inFav && !on);
+    };
+    card.append(go, st);
+    if (!inFav) {
+      const rm = document.createElement('button'); rm.className = 'rm';
+      rm.textContent = '×'; rm.title = 'Remove from history'; rm.setAttribute('aria-label', 'Remove ' + rec.title + ' from history');
+      rm.onclick = async () => { if (rec.key === storeKey) histPaused = true; if (!favKeys.has(rec.key)) forgetPage(rec.key); await idbDo('readwrite', s => s.delete(RECENT + rec.key)).catch(() => {}); showRecents(); };
+      card.appendChild(rm);
+    }
+    box.appendChild(card);
   }
 }
+function setTab(t) { listTab = t; setPref('list', t); showRecents(); }
+// The same magazine under a new name or size: move its place and its star across.
+async function moveRec(oldKey, k) {
+  const p = positions(); if (p[oldKey] && !p[k]) p[k] = p[oldKey]; delete p[oldKey]; writePositions(p);
+  const fav = await idbDo('readonly', s => s.get(FAV + oldKey));
+  if (fav) { favKeys.delete(oldKey); favKeys.add(k); await putRec(FAV, { ...fav, key: k }); await idbDo('readwrite', s => s.delete(FAV + oldKey)); }
+  await idbDo('readwrite', s => s.delete(RECENT + oldKey));
+}
+let findAgain = null;   // the magazine being looked for after its file was moved
 async function openRecent(rec) {
   if (pdf && rec.key === storeKey) { showLibrary(false); return; }
-  if (!rec.handle) { toast('Please choose “' + rec.name + '” again'); $('fileInput').click(); return; }
+  if (!rec.handle) { toast('Please choose “' + rec.name + '” again'); findAgain = rec; $('fileInput').click(); return; }
   try {
     const ask = { mode: 'read' };   // the browser asks before an old file is read again
     if (await rec.handle.queryPermission(ask) !== 'granted' && await rec.handle.requestPermission(ask) !== 'granted') { toast('The browser was not allowed to open that file'); return; }
     const file = await rec.handle.getFile(), k = 'fbanim:' + file.name + ':' + file.size;
     if (k !== rec.key) {   // the PDF has been saved again since: carry the place over to the new version
-      const p = positions(); if (p[rec.key] && !p[k]) { p[k] = p[rec.key]; } delete p[rec.key];
-      try { localStorage.setItem(POS, JSON.stringify(p)); } catch (e) {}
-      await idbDo('readwrite', s => s.delete(RECENT + rec.key));
+      await moveRec(rec.key, k);
     }
     await openFile(file, rec.handle);
-  } catch (e) { toast(e.name === 'NotFoundError' ? 'That file has been moved or deleted' : 'Could not open that file'); console.warn(e); }
+  } catch (e) {
+    if (e.name !== 'NotFoundError') { toast('Could not open that file'); console.warn(e); return; }
+    toast('“' + rec.name + '” has been moved or renamed. Please find it again.'); chooseFile(rec);
+  }
 }
-async function clearHistory() {
+// Favourites keep their page when only the history is cleared. With everything = true no page is kept at all.
+async function clearHistory(everything) {
   histPaused = true;
-  try { localStorage.removeItem(POS); } catch (e) {}
+  const keep = new Set(everything ? [] : (await idbDo('readonly', s => s.getAllKeys(rangeOf(FAV)))).map(k => k.slice(FAV.length)));
+  const p = positions(); for (const k of Object.keys(p)) if (!keep.has(k)) delete p[k];
+  writePositions(p);
   await idbDo('readwrite', s => s.delete(recentRange()));
-  resetFind(); book.forEach(drawHits); showRecents();
+  resetFind(); book.forEach(drawHits); await showRecents();
+}
+async function clearFavourites() {
+  const favs = (await idbDo('readonly', s => s.getAllKeys(rangeOf(FAV)))).map(k => k.slice(FAV.length));
+  const recent = new Set((await idbDo('readonly', s => s.getAllKeys(recentRange()))).map(k => k.slice(RECENT.length)));
+  favKeys = new Set();
+  await idbDo('readwrite', s => s.delete(rangeOf(FAV)));
+  const p = positions(); for (const k of favs) if (!recent.has(k)) delete p[k];
+  writePositions(p); await showRecents();
 }
 async function clearWork() {
   for (const k of Object.keys(localStorage)) if (k.startsWith('fbanim:') && k !== POS && !PREFS.includes(k)) localStorage.removeItem(k);
   const keys = await idbDo('readonly', s => s.getAllKeys());
-  for (const k of keys) if (!String(k).startsWith(RECENT)) await idbDo('readwrite', s => s.delete(k));
+  for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV)) await idbDo('readwrite', s => s.delete(k));
 }
-async function chooseFile() {
+async function chooseFile(rec) {
+  findAgain = rec && rec.key ? rec : null;
   if (window.showOpenFilePicker) {   // lets the browser remember where the file is, without copying it
     try { const [h] = await showOpenFilePicker({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }); await openFile(await h.getFile(), h); return; }
     catch (e) { if (e.name === 'AbortError') return; }
@@ -1610,7 +1709,10 @@ $('stage').addEventListener('mousemove', e => {
 });
 $('openBtn').onclick = () => showLibrary(!document.body.classList.contains('library'));
 $('libClose').onclick = () => showLibrary(false);
-$('chooseBtn').onclick = chooseFile;
+$('chooseBtn').onclick = () => chooseFile();
+$('favBtn').onclick = toggleDocFav;
+$('tabRecent').onclick = () => setTab('recent');
+$('tabFav').onclick = () => setTab('fav');
 const setCover = px => document.body.style.setProperty('--cover', px + 'px');
 $('coverSize').value = Math.max(160, Math.min(800, +pref('coverSize', 420) || 420)); setCover($('coverSize').value);
 $('coverSize').oninput = e => setCover(e.target.value);
@@ -1634,22 +1736,23 @@ function showMenu(on) {
 $('menuBtn').onclick = () => showMenu($('menu').hidden);
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn, #clearDlg')) showMenu(false); }, true);
 for (const b of ['editBtn', 'shareBtn']) $(b).addEventListener('click', () => showMenu(false));
-function askClear() { showMenu(false); $('clrHist').checked = true; $('clrWork').checked = $('clrPrefs').checked = false; $('clrGo').disabled = false; $('clearDlg').showModal(); }
+function askClear() { showMenu(false); $('clrHist').checked = true; $('clrFavN').textContent = favKeys.size ? ' (' + favKeys.size + ')' : ''; $('clrFav').checked = $('clrWork').checked = $('clrPrefs').checked = false; $('clrGo').disabled = false; $('clearDlg').showModal(); }
 $('clearBtn').onclick = $('clearLink').onclick = askClear;
 $('clrCancel').onclick = () => $('clearDlg').close();
-for (const c of ['clrHist', 'clrWork', 'clrPrefs']) $(c).onchange = () => { $('clrGo').disabled = !($('clrHist').checked || $('clrWork').checked || $('clrPrefs').checked); };
+for (const c of ['clrHist', 'clrFav', 'clrWork', 'clrPrefs']) $(c).onchange = () => { $('clrGo').disabled = !($('clrHist').checked || $('clrFav').checked || $('clrWork').checked || $('clrPrefs').checked); };
 $('clrGo').onclick = async () => {
-  const h = $('clrHist').checked, w = $('clrWork').checked, p = $('clrPrefs').checked;
+  const h = $('clrHist').checked, f = $('clrFav').checked, w = $('clrWork').checked, p = $('clrPrefs').checked;
   $('clrGo').disabled = true;
   try {
+    if (f) await clearFavourites();
     if (h) await clearHistory();
     if (w) await clearWork();
     if (p) for (const k of PREFS) localStorage.removeItem(k);
   } catch (e) { console.error(e); $('clearDlg').close(); toast('Some of it could not be cleared. Please try again.'); return; }
   $('clearDlg').close();
-  if (w || p) location.reload(); else toast('History cleared');   // start afresh, so nothing still open can be saved back
+  if (w || p) location.reload(); else toast(h && f ? 'History and favourites cleared' : f ? 'Favourites cleared' : 'History cleared');   // start afresh, so nothing still open can be saved back
 };
-$('rememberOn').onchange = async e => { remember = e.target.checked; setPref('remember', remember ? '1' : '0'); if (!remember) { await clearHistory().catch(console.error); toast('History cleared, and nothing more will be remembered'); } else { histPaused = false; savePage(+$('pageInput').value); } };
+$('rememberOn').onchange = async e => { remember = e.target.checked; setPref('remember', remember ? '1' : '0'); if (!remember) { await clearHistory(true).catch(console.error); toast('History cleared, and nothing more will be remembered'); } else { histPaused = false; savePage(+$('pageInput').value); } };
 $('zoomBtn').onclick = () => showZoom(!zooming);
 $('zoomClose').onclick = () => showZoom(false);
 $('zoomIn').onclick = () => zoomStep(1);
@@ -1772,6 +1875,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'm' || e.key === 'M') switchBinding(binding === 'magazine' ? 'book' : 'magazine');
   else if (e.key === 's' || e.key === 'S' || e.key === '/') { e.preventDefault(); $('findBtn').click(); }
   else if (e.key === 'p' || e.key === 'P') $('autoBtn').click();
+  else if ((e.key === 'v' || e.key === 'V') && !shared) $('favBtn').click();
   else if ((e.key === 'o' || e.key === 'O') && !shared) $('openBtn').click();
   else if (e.key === 't' || e.key === 'T') $('thumbsBtn').click();
   else if (e.key === 'z' || e.key === 'Z') { if (!e.ctrlKey && !e.metaKey) $('zoomBtn').click(); }

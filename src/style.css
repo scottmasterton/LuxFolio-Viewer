@@ -224,7 +224,15 @@
   #menu .wide { width: 100%; background: rgba(255,255,255,.06); margin-top: 6px; }
   #recents { display: flex; flex-direction: column; align-items: center; gap: 14px; margin: 76px 0 40px; max-width: 94%; }
   #recents .rh { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); }
-  #recents .rh button { font-size: 12.5px; color: var(--muted); padding: 5px 9px; }
+  #recents .rh #clearLink { font-size: 12.5px; color: var(--muted); padding: 5px 9px; }
+  #recents .rh { flex-wrap: wrap; justify-content: center; }
+  #tabFav svg { width: 15px; height: 15px; fill: currentColor; }
+  #recentList .empty { color: var(--muted); font-size: 15px; padding: 46px 20px; max-width: 420px; line-height: 1.5; text-align: center; }
+  .rcard .star { position: absolute; right: calc(16px + var(--cover, 420px) * .036); top: calc(var(--cover, 420px) - 38px); width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 50%; background: rgba(18,15,13,.84); }
+  .rcard .star:hover { background: #000; }
+  .rcard .star svg, .starBtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; display: block; }
+  .rcard .star.faved { color: var(--accent); } .rcard .star.faved svg, .starBtn.faved svg { fill: currentColor; }
+  .rcard.gone .go { opacity: .35; }
   #recentList { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
   #recents .rh label { display: flex; align-items: center; gap: 8px; margin: 0 4px 0 14px; font-size: 12.5px; color: var(--muted); } #recents .rh input { width: 130px; cursor: pointer; }
   .rcard { position: relative; width: calc(var(--cover, 420px) * .78 + 16px); max-width: 88vw; }
