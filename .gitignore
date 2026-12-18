@@ -2,6 +2,7 @@
 *.pdf
 * flipbook.html
 * animations.json
+*notes.txt
 
 __pycache__/
 Thumbs.db

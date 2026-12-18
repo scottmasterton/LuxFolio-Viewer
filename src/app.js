@@ -4,7 +4,7 @@
 // Snapshot of this file, taken before anything changes, so a shareable copy can be written later.
 // Anything a browser extension has slipped into the page is left out.
 const SOURCE = (() => {
-  const d = document.documentElement.cloneNode(true), ours = /^(main|panel|menu|clearDlg|toast|pdfworker|embedded)$/;
+  const d = document.documentElement.cloneNode(true), ours = /^(main|panel|menu|clearDlg|note|toast|pdfworker|embedded)$/;
   for (const a of [...d.attributes]) if (a.name !== 'lang') d.removeAttribute(a.name);
   for (const c of [...d.children]) if (!/^(HEAD|BODY)$/.test(c.tagName)) c.remove();
   const body = d.querySelector('body'); for (const a of [...body.attributes]) body.removeAttribute(a.name);
@@ -165,7 +165,7 @@ function softenCovers() {
     cur.getElement().style.clipPath = 'polygon(evenodd, ' + pts.map(q => q[0] + 'px ' + q[1] + 'px').join(', ') + ')';
   };
 }
-function save() { if (shared || !storeKey) return; try { localStorage.setItem(storeKey, JSON.stringify(settings)); } catch (e) {} }
+function save() { if (shared || docPriv || !storeKey) return; try { localStorage.setItem(storeKey, JSON.stringify(settings)); } catch (e) {} }
 function load() { try { const s = localStorage.getItem(storeKey); if (s) return Object.assign(defaults(), JSON.parse(s)); } catch (e) {} return defaults(); }
 
 // ---------- open ----------
@@ -175,12 +175,12 @@ async function openFile(file, handle) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   forgetVideoURLs();
   const sKey = 'fbanim:' + file.name + ':' + file.size;
-  const wanted = findAgain; findAgain = null; docHandle = handle || null;
+  const wanted = findAgain; findAgain = null; docHandle = handle || null; closeNote();
   if (!await openBytes(bytes, file.name, sKey)) return;
-  if (wanted && wanted.key !== sKey && (wanted.name === file.name || wanted.pages === pdf.numPages)) {   // found again under a new name
+  if (wanted && !docPriv && wanted.key !== sKey && (wanted.name === file.name || wanted.pages === pdf.numPages)) {   // found again under a new name
     const n = savedPage(wanted.key); await moveRec(wanted.key, sKey).catch(console.error); if (n > 1 && n <= pdf.numPages) goToPdfPage(n);
   }
-  markFav(); addRecent(sKey, file.name, handle);
+  markFav(); syncNotes(false); addRecent(sKey, file.name, handle);
 }
 async function openBytes(bytes, name, sKey) {
   showProgress('Opening ' + (name || 'PDF') + '…', 0.1);
@@ -192,7 +192,9 @@ async function openBytes(bytes, name, sKey) {
   docTitle = fileName.replace(/\.pdf$/i, '');
   try { const m = await pdf.getMetadata(); const t = m.info && m.info.Title && m.info.Title.trim();
     if (t && !/^untitled$/i.test(t)) docTitle = t; } catch (e) {}
-  $('title').textContent = docTitle; document.title = docTitle + ' – LuxFolio Viewer';
+  docPriv = priv && !shared; document.body.classList.toggle('private', docPriv); $('privTag').hidden = !docPriv;
+  if (docPriv) { if (editMode) toggleEdit(true); if (side === 'notes') showSide('', false); }
+  $('title').textContent = docTitle; document.title = docPriv ? 'LuxFolio Viewer' : docTitle + ' – LuxFolio Viewer';   // the browser's own history keeps page titles
   showProgress('Preparing pages…', 0.7);
   if (sKey) { storeKey = sKey; settings = load(); }
   $('animOn').checked = settings.enabled;
@@ -240,6 +242,7 @@ function buildBook(startIdx) {
   flip.loadFromHTML(book.map(p => p.el));
   softenCovers();
   buildThumbs();
+  drawRibbons();
   flip.on('flip', () => { updateUI(); renderAround(); });
   flip.on('changeState', e => { if (e.data === 'flipping' || e.data === 'user_fold') playTurn(); if (e.data === 'read') settle(); });
   settle();
@@ -422,28 +425,30 @@ function drawHits(P, bi) {
 }
 
 // ---------- history: recent magazines and the page reached, and favourites ----------
-// Kept only in this browser. Never recorded by a shareable copy, and never written into one.
+// Kept in this browser and, if you choose, in the LuxFolio file. Never recorded by a shareable copy, and never written into one.
 const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
 const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
 let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
 const setPref = (k, v) => { if (!shared) try { localStorage.setItem('fbanim:' + k, v); } catch (e) {} };
+let priv = false, docPriv = false;   // private reading: switched on for the next PDF; the open PDF was opened that way. Never stored.
 let remember = pref('remember', '1') !== '0', histPaused = false;   // histPaused: history was just cleared, so leave the open PDF out of it
 const recording = () => !shared && remember && !histPaused;
 function positions() { try { return JSON.parse(localStorage.getItem(POS)) || {}; } catch (e) { return {}; } }
 function savedPage(k) { return (!shared && remember && (positions()[k] || {}).n) || 1; }
 function savePage(n) {
-  if (shared || !remember || (histPaused && !favKeys.has(storeKey)) || !storeKey || !n) return;
+  if (shared || docPriv || !remember || (histPaused && !favKeys.has(storeKey)) || !storeKey || !n) return;
   const p = positions(); if (p[storeKey] && p[storeKey].n === n) return;
   p[storeKey] = { n, t: Date.now() };
   for (const k of Object.keys(p).sort((a, b) => p[b].t - p[a].t).slice(100)) if (!favKeys.has(k)) delete p[k];
   try { localStorage.setItem(POS, JSON.stringify(p)); } catch (e) {}
+  listsChanged(15000);
 }
 function writePositions(p) { try { if (Object.keys(p).length) localStorage.setItem(POS, JSON.stringify(p)); else localStorage.removeItem(POS); } catch (e) {} }
 function forgetPage(k) { const p = positions(); delete p[k]; writePositions(p); }
 // What the opening screen needs to show a PDF again: its cover, and where the file is (never a copy of it).
 async function describeDoc(k, name, handle) {
-  const doc = pdf, rec = { key: k, name, title: docTitle, pages: doc.numPages, when: Date.now(), cover: '', handle: handle || null };
+  const doc = pdf, rec = { key: k, name, title: docTitle, pages: doc.numPages, when: Date.now(), cover: '', path: await pathIn(handle), handle: handle || null };
   try {
     const page = await doc.getPage(1), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(760 / v1.width, 960 / v1.height) });
     const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
@@ -456,16 +461,16 @@ async function putRec(prefix, rec) {
   catch (e) { rec.handle = null; await idbDo('readwrite', s => s.put(rec, prefix + rec.key)); }
 }
 async function addRecent(k, name, handle) {
-  if (shared || !(recording() || favKeys.has(k))) return;
+  if (shared || docPriv || !(recording() || favKeys.has(k))) return;
   const rec = await describeDoc(k, name, handle); if (!rec) return;
   try {
     const fav = await idbDo('readonly', s => s.get(FAV + k)), old = await idbDo('readonly', s => s.get(RECENT + k));
-    if (!rec.handle) rec.handle = (old && old.handle) || (fav && fav.handle) || null;
+    if (!rec.handle) { rec.handle = (old && old.handle) || (fav && fav.handle) || null; rec.path = (old && old.path) || (fav && fav.path) || ''; }
     if (storeKey === k) docHandle = rec.handle;
     if (recording()) { await putRec(RECENT, { ...rec }); if (!recording()) await idbDo('readwrite', s => s.delete(RECENT + k)); }
     if (fav && favKeys.has(k)) { await putRec(FAV, { ...rec, when: fav.when }); if (!favKeys.has(k)) await idbDo('readwrite', s => s.delete(FAV + k)); }   // keep its cover and location fresh
   } catch (e) { console.error(e); }
-  showRecents();
+  showRecents(); listsChanged(); syncNotes(false);
 }
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.1 6.3 20.3l1.2-6.4L2.8 9.5l6.4-.8z"/></svg>';
 function paintStar(b, on, title) {
@@ -484,10 +489,10 @@ async function setFav(rec, on) {
     favKeys.delete(rec.key); rec.page = savedPage(rec.key); await idbDo('readwrite', s => s.delete(FAV + rec.key));
     if (!await idbDo('readonly', s => s.get(RECENT + rec.key))) forgetPage(rec.key);   // nothing else is remembering it
   }
-  markFav();
+  markFav(); listsChanged(); syncNotes(!noteAsked);
 }
 async function toggleDocFav() {
-  if (!pdf || shared) return;
+  if (!pdf || shared || docPriv) return;
   const k = storeKey, on = !favKeys.has(k);
   try {
     if (on) { const rec = await describeDoc(k, fileName, docHandle); if (!rec) return; await setFav(rec, true); savePage(+$('pageInput').value); }
@@ -503,7 +508,7 @@ async function showRecents() {
   favKeys = new Set(favs.map(f => f.key)); markFav();
   all.sort((a, b) => b.when - a.when); favs.sort((a, b) => b.when - a.when);
   for (const old of all.splice(9)) idbDo('readwrite', s => s.delete(RECENT + old.key)).catch(() => {});
-  $('recents').hidden = !all.length && !favs.length;
+  $('recents').hidden = !all.length && !favs.length; noHandle = [...all, ...favs].some(x => !x.handle); showFix();
   const inFav = listTab === 'fav', list = inFav ? favs : all;
   for (const [id, on] of [['tabRecent', !inFav], ['tabFav', inFav]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
   box.innerHTML = '';
@@ -531,7 +536,7 @@ async function showRecents() {
     if (!inFav) {
       const rm = document.createElement('button'); rm.className = 'rm';
       rm.textContent = '×'; rm.title = 'Remove from history'; rm.setAttribute('aria-label', 'Remove ' + rec.title + ' from history');
-      rm.onclick = async () => { if (rec.key === storeKey) histPaused = true; if (!favKeys.has(rec.key)) forgetPage(rec.key); await idbDo('readwrite', s => s.delete(RECENT + rec.key)).catch(() => {}); showRecents(); };
+      rm.onclick = async () => { if (rec.key === storeKey) histPaused = true; if (!favKeys.has(rec.key)) forgetPage(rec.key); await idbDo('readwrite', s => s.delete(RECENT + rec.key)).catch(() => {}); showRecents(); listsChanged(); syncNotes(!noteAsked); };
       card.appendChild(rm);
     }
     box.appendChild(card);
@@ -541,27 +546,99 @@ function setTab(t) { listTab = t; setPref('list', t); showRecents(); }
 // The same magazine under a new name or size: move its place and its star across.
 async function moveRec(oldKey, k) {
   const p = positions(); if (p[oldKey] && !p[k]) p[k] = p[oldKey]; delete p[oldKey]; writePositions(p);
+  moveNotes(oldKey, k);
   const fav = await idbDo('readonly', s => s.get(FAV + oldKey));
   if (fav) { favKeys.delete(oldKey); favKeys.add(k); await putRec(FAV, { ...fav, key: k }); await idbDo('readwrite', s => s.delete(FAV + oldKey)); }
   await idbDo('readwrite', s => s.delete(RECENT + oldKey));
 }
 let findAgain = null;   // the magazine being looked for after its file was moved
 async function openRecent(rec) {
-  if (pdf && rec.key === storeKey) { showLibrary(false); return; }
-  if (!rec.handle) { toast('Please choose “' + rec.name + '” again'); findAgain = rec; $('fileInput').click(); return; }
+  if (pdf && rec.key === storeKey && priv === docPriv) { showLibrary(false); return; }
+  if (rec.lost) { rec.lost = false; chooseFile(rec); return; }
+  const ask = { mode: 'read' }; let h = null, may = false;   // the browser asks before an old file is read again
   try {
-    const ask = { mode: 'read' };   // the browser asks before an old file is read again
-    if (await rec.handle.queryPermission(ask) !== 'granted' && await rec.handle.requestPermission(ask) !== 'granted') { toast('The browser was not allowed to open that file'); return; }
-    const file = await rec.handle.getFile(), k = 'fbanim:' + file.name + ':' + file.size;
-    if (k !== rec.key) {   // the PDF has been saved again since: carry the place over to the new version
-      await moveRec(rec.key, k);
+    if (ldir && (rec.path || !rec.handle)) { may = await mayRead(true); if (may) h = await byPath(rec); }
+    if (!h && rec.handle) {
+      if (await rec.handle.queryPermission(ask) !== 'granted' && await rec.handle.requestPermission(ask) !== 'granted') { toast('The browser was not allowed to open that file'); return; }
+      try { await rec.handle.getFile(); h = rec.handle; } catch (e) { if (e.name !== 'NotFoundError') throw e; }
     }
-    await openFile(file, rec.handle);
-  } catch (e) {
-    if (e.name !== 'NotFoundError') { toast('Could not open that file'); console.warn(e); return; }
-    toast('“' + rec.name + '” has been moved or renamed. Please find it again.'); chooseFile(rec);
-  }
+    if (!h && ldir && (may || await mayRead(true))) { may = true; h = await searchFolder(rec); }
+    if (!h && ldir && !may) { toast('The browser was not allowed to look in your PDF folder'); return; }
+    if (!h) {
+      if (may) { rec.lost = true; toast('“' + rec.name + '” is not in your PDF folder. Click it again to find it yourself.'); }
+      else { toast(rec.handle ? '“' + rec.name + '” has been moved or renamed. Please find it again.' : 'Please choose “' + rec.name + '” again'); chooseFile(rec); }
+      return;
+    }
+    const file = await h.getFile(), k = 'fbanim:' + file.name + ':' + file.size;
+    if (k !== rec.key && !priv) await moveRec(rec.key, k);   // the PDF has been saved again since: carry the place over to the new version
+    await openFile(file, h);
+  } catch (e) { toast('Could not open that file'); console.warn(e); }
 }
+// ---------- the PDF folder ----------
+// One folder, with any number inside it. Knowing it means a PDF can be found again wherever it is moved to in there,
+// and that a list read back from the LuxFolio file can be opened without finding each PDF by hand.
+const LDIR = 'lib|dir'; let ldir = null, noHandle = false;
+async function mayRead(ask) {
+  const m = { mode: 'read' }; if (!ldir) return false;
+  return await ldir.queryPermission(m) === 'granted' || (ask && await ldir.requestPermission(m) === 'granted');
+}
+async function pathIn(h) { try { const p = ldir && h && await ldir.resolve(h); return p ? p.join('/') : ''; } catch (e) { return ''; } }
+const sizeOf = rec => +rec.key.slice(rec.key.lastIndexOf(':') + 1);
+async function byPath(rec) {
+  if (!rec.path) return null;
+  try {
+    const parts = rec.path.split('/'), last = parts.pop(); let d = ldir;
+    for (const p of parts) d = await d.getDirectoryHandle(p);
+    const h = await d.getFileHandle(last); await h.getFile(); return h;
+  } catch (e) { return null; }   // moved, so look for it
+}
+async function listFolder() {
+  const out = []; let left = 50000;
+  const walk = async (d, depth) => {
+    const subs = [];
+    try { for await (const h of d.values()) { if (--left < 0) return; if (h.kind === 'file') { if (/\.pdf$/i.test(h.name)) out.push(h); } else if (!/^[.$]/.test(h.name)) subs.push(h); } } catch (e) { return; }   // a folder that may not be read is passed over
+    if (depth < 12) for (const s of subs) await walk(s, depth + 1);
+  };
+  await walk(ldir, 0); return out;
+}
+// The same name and size is the same PDF. The same name with another size is a newer version, but only if there is just one.
+async function searchFolder(rec, files) {
+  const same = (files || await listFolder()).filter(h => h.name.toLowerCase() === rec.name.toLowerCase());
+  for (const h of same) try { if ((await h.getFile()).size === sizeOf(rec)) return h; } catch (e) {}
+  return same.length === 1 ? same[0] : null;
+}
+async function linkFolder() {
+  if (!window.showDirectoryPicker) { toast('This browser cannot use folders. Chrome and Edge can.'); return; }
+  let dir; try { dir = await showDirectoryPicker({ id: 'luxpdfs', mode: 'read' }); } catch (e) { if (e.name !== 'AbortError') { console.error(e); toast('That folder could not be used. Please choose another.'); } return; }
+  ldir = dir; try { await idbDo('readwrite', s => s.put(dir, LDIR)); } catch (e) { console.error(e); }
+  if (!await mayRead(true).catch(() => false)) { toast('The browser was not allowed to look in that folder'); showFix(); return; }
+  toast('Looking for your PDFs…');
+  const files = await listFolder(), keys = new Set(), found = new Set();
+  for (const pre of [RECENT, FAV]) for (const rec of await idbDo('readonly', s => s.getAll(rangeOf(pre)))) {
+    keys.add(rec.key); const was = rec.path || '';
+    rec.path = await pathIn(rec.handle); let ok = !!rec.handle && !!rec.path && !!await byPath(rec);
+    if (!ok) { const h = await searchFolder(rec, files); if (h) { rec.handle = h; rec.path = await pathIn(h); ok = true; } else if (!rec.handle) rec.path = was; }
+    if (ok) found.add(rec.key);
+    if (await idbDo('readonly', s => s.get(pre + rec.key))) await putRec(pre, rec);
+  }
+  await showRecents(); listsChanged(); syncNotes(false);
+  toast(!keys.size ? 'PDF folder set' : found.size === keys.size ? 'PDF folder set. All your PDFs are in it.' : 'PDF folder set. Found ' + found.size + ' of ' + keys.size + ' PDFs.');
+}
+// What the opening screen and Settings say about the two folders.
+function showFix() {
+  if (shared) return;
+  const back = !!nb.i && !ndir, lost = noHandle && !ldir, wait = !!ndir && listsWait && nproblem === 'locked', here = hereFolder();
+  $('fixSay').textContent = back && lost ? 'These came back from your LuxFolio file. Choose two folders to carry on as before: the one LuxFolio is in' + (here ? ' (' + here + ')' : '') + ', and your PDF folder' + (nb.pf ? ' (“' + nb.pf + '”)' : '') + '.'
+    : back ? 'Your LuxFolio file was found. Choose the folder it is in' + (here ? ' (' + here + ')' : '') + ', so new changes are saved to it.'
+    : lost ? 'LuxFolio does not know where some of these PDFs are. Choose your PDF folder' + (nb.pf ? ' (“' + nb.pf + '”)' : '') + ' and it will find them.' : 'Your latest changes are not in your LuxFolio file yet.';
+  $('fixFile').textContent = back ? 'Choose the LuxFolio folder…' : 'Save them now'; $('fixFile').hidden = !back && !wait; $('fixPdf').hidden = !lost;
+  $('fixBar').hidden = !(back || lost || wait) || !window.showDirectoryPicker;
+  $('ldirSay').textContent = ldir ? '“' + ldir.name + '”, and every folder inside it. PDFs are found again wherever you move them in there.' : 'Choose the main folder you keep PDFs in. LuxFolio can then find them again if you move them.';
+  $('ldirBtn').textContent = ldir ? 'Change folder…' : 'Choose folder…';
+  const [say, btn] = whereNotes(); $('ndirSay').textContent = (nb.i || ndir ? '' : 'Favourites, recents, bookmarks and notes. ') + say + (btn && !ndir && here ? ' Best folder to choose: ' + here : ''); $('ndirBtn').textContent = btn; $('ndirBtn').hidden = !btn;
+}
+$('fixFile').onclick = $('ndirBtn').onclick = () => linkNotes();
+$('fixPdf').onclick = $('ldirBtn').onclick = () => linkFolder().catch(e => { console.error(e); toast('That folder could not be used. Please choose another.'); });
 // Favourites keep their page when only the history is cleared. With everything = true no page is kept at all.
 async function clearHistory(everything) {
   histPaused = true;
@@ -580,19 +657,349 @@ async function clearFavourites() {
   writePositions(p); await showRecents();
 }
 async function clearWork() {
-  for (const k of Object.keys(localStorage)) if (k.startsWith('fbanim:') && k !== POS && !PREFS.includes(k)) localStorage.removeItem(k);
+  for (const k of Object.keys(localStorage)) if (k.startsWith('fbanim:') && k !== POS && k !== NOTES && !PREFS.includes(k)) localStorage.removeItem(k);
   const keys = await idbDo('readonly', s => s.getAllKeys());
-  for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV)) await idbDo('readwrite', s => s.delete(k));
+  for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV) && k !== NDIR && k !== LDIR) await idbDo('readwrite', s => s.delete(k));
 }
 async function chooseFile(rec) {
   findAgain = rec && rec.key ? rec : null;
   if (window.showOpenFilePicker) {   // lets the browser remember where the file is, without copying it
-    try { const [h] = await showOpenFilePicker({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }); await openFile(await h.getFile(), h); return; }
+    try { const [h] = await showOpenFilePicker({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }], ...(ldir ? { startIn: ldir } : {}) }); await openFile(await h.getFile(), h); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
   $('fileInput').click();
 }
 function showLibrary(on) { document.body.classList.toggle('library', !!on && !shared); if (on) showRecents(); }
+
+// ---------- bookmarks and notes ----------
+// c is what the notes file held when it was last read, p the changes not yet written to it, i the file's own number.
+// With no file, everything simply waits in p, in this browser. The file is plain text that also runs as a tiny script,
+// because that is the only way a page opened from disk may read a file beside it without asking.
+const NOTES = 'fbanim:notes', NDIR = 'notes|dir', NFILE = 'LuxFolio notes.txt', NVAR = 'LUXFOLIO_NOTES';
+// b notes which PDFs were in the file's lists last time, so that "added here" and "removed there" can be told apart. pf is the PDF folder's name.
+let nb = { i: '', c: {}, p: {}, b: {}, pf: '' }, ndir = null, beside = false, nproblem = '', noteAsked = false, nq = Promise.resolve();
+const nid = (k, n) => k + '\n' + n, own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+function tidyDocs(d) {   // trust nothing about the shape of what was read
+  const out = {};
+  for (const [k, v] of Object.entries(d && typeof d === 'object' ? d : {})) {
+    const pages = {}; if (!v || typeof v !== 'object' || k === '__proto__') continue;
+    for (const [n, q] of Object.entries(v.pages || {})) if (/^\d+$/.test(n) && q && typeof q === 'object') pages[n] = { t: String(q.t || ''), at: +q.at || 0 };
+    if (Object.keys(pages).length) out[k] = { title: String(v.title || ''), pages };
+  }
+  return out;
+}
+function mergeNotes(docs, p) {
+  const out = JSON.parse(JSON.stringify(docs));
+  for (const [id, q] of Object.entries(p)) {
+    const at = id.lastIndexOf('\n'), k = id.slice(0, at), n = id.slice(at + 1), was = own(out, k) && out[k].pages[n];
+    if (was && was.at > q.at) continue;   // changed more recently on another computer
+    if (q.x) { if (was) { delete out[k].pages[n]; if (!Object.keys(out[k].pages).length) delete out[k]; } }
+    else { if (!own(out, k)) out[k] = { title: '', pages: {} }; out[k].title = q.title || out[k].title; out[k].pages[n] = { t: q.t, at: q.at }; }
+  }
+  return out;
+}
+const allNotes = () => mergeNotes(nb.c, nb.p);
+const docNotes = () => { const d = !shared && !docPriv && storeKey ? allNotes()[storeKey] : null; return d ? d.pages : {}; };
+const countNotes = () => Object.values(allNotes()).reduce((a, d) => a + Object.keys(d.pages).length, 0);
+function keepNotes() {
+  try { if (nb.i || Object.keys(nb.p).length) localStorage.setItem(NOTES, JSON.stringify(nb)); else localStorage.removeItem(NOTES); nproblem = nproblem === 'full' ? '' : nproblem; }
+  catch (e) { nproblem = 'full'; }
+}
+function setNote(k, n, text, title) {   // text null removes the bookmark
+  const id = nid(k, n), inFile = own(nb.c, k) && nb.c[k].pages[n];
+  if (text == null) { if (inFile) nb.p[id] = { x: 1, at: Date.now() }; else delete nb.p[id]; }
+  else nb.p[id] = { t: text, title, at: Date.now() };
+  keepNotes(); showNotes();
+}
+function moveNotes(a, b) {
+  const d = allNotes()[a]; if (!d) return;
+  const there = allNotes()[b];
+  for (const [n, q] of Object.entries(d.pages)) { if (!there || !there.pages[n]) setNote(b, n, q.t, d.title); setNote(a, n, null); }
+  syncNotes(false);
+}
+// ---------- favourites and recents in the same file ----------
+// One entry per PDF: r when it was last opened, f when it was starred, t when page n was reached. 0 means not.
+let listsWait = false, listsN = 0, listsT = 0;
+function listsChanged(ms) {
+  listsWait = true; listsN++;
+  if (ms && ndir) { clearTimeout(listsT); listsT = setTimeout(() => syncNotes(false), ms); }
+}
+const entry = (q, r, f, n, t) => ({ name: q.name, title: q.title, pages: q.pages, path: q.path, r, f, n, t, cover: q.cover });
+function tidyLib(d) {
+  const out = {}, str = s => typeof s === 'string' ? s : '';
+  for (const k of Object.keys(d && typeof d === 'object' ? d : {}).sort()) {
+    const q = d[k]; if (!q || typeof q !== 'object' || !/^fbanim:[^]+:\d+$/.test(k)) continue;
+    const e = entry({ name: str(q.name), title: str(q.title), pages: +q.pages || 0, path: str(q.path), cover: /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(q.cover) ? q.cover : '' }, +q.r || 0, +q.f || 0, +q.n || 0, +q.t || 0);
+    if (e.name && (e.r || e.f)) out[k] = e;
+  }
+  return out;
+}
+async function localLib() {
+  const raw = {}, p = positions(), out = {};
+  for (const [pre, m] of [[RECENT, 'r'], [FAV, 'f']]) if (m === 'f' || remember) for (const rec of await idbDo('readonly', s => s.getAll(rangeOf(pre)))) (raw[rec.key] = raw[rec.key] || {})[m] = rec;
+  for (const k of Object.keys(raw)) {
+    const { r, f } = raw[k], a = r || f, o = f || r, at = remember && p[k] || {};
+    out[k] = { ...entry({ name: a.name, title: a.title, pages: a.pages, path: a.path || o.path || '', cover: a.cover || o.cover || '' }, r ? r.when : 0, f ? f.when : 0, at.n || 0, at.t || 0), handle: a.handle || o.handle || null };
+  }
+  return out;
+}
+// l here, g in the file, b whether the file had it last time
+function mergeLib(L, G, B) {
+  const out = {}, pick = (l, g, b) => l && g ? Math.max(l, g) : (l || g) && !b ? l || g : 0;
+  for (const k of [...new Set([...Object.keys(L), ...Object.keys(G)])].sort()) {
+    const l = L[k], g = G[k], b = own(B, k) ? B[k] : '', q = l || g;
+    const r = pick(l && l.r, g && g.r, b.includes('r')), f = pick(l && l.f, g && g.f, b.includes('f')), t = pick(l && l.t, g && g.t, b.includes('t'));
+    out[k] = entry({ ...q, path: q.path || (g && g.path) || '', cover: q.cover || (g && g.cover) || '' }, r, f, t ? (l && l.t === t ? l.n : g.n) : 0, t);
+  }
+  Object.values(out).filter(e => e.r).sort((x, y) => y.r - x.r).slice(9).forEach(e => { e.r = 0; });
+  for (const k of Object.keys(out)) if (!out[k].r && !out[k].f) delete out[k];
+  return out;
+}
+const marksOf = lib => Object.fromEntries(Object.entries(lib).map(([k, e]) => [k, (e.r && remember ? 'r' : '') + (e.f ? 'f' : '') + (e.t && remember ? 't' : '')]).filter(e => e[1]));
+// Bring this browser into line with the merged lists. Says whether anything changed.
+async function applyLib(M, L) {
+  let changed = false; const p = positions(); let pos = false;
+  for (const k of new Set([...Object.keys(L), ...Object.keys(M)])) {
+    const l = L[k] || { r: 0, f: 0, t: 0 }, m = M[k] || { r: 0, f: 0, t: 0 }, rec = { key: k, name: m.name, title: m.title, pages: m.pages, cover: m.cover, path: m.path, handle: l.handle || null };
+    if (remember && m.r > l.r && !(histPaused && k === storeKey)) { await putRec(RECENT, { ...rec, when: m.r }); changed = true; }
+    if (l.r && !m.r) { await idbDo('readwrite', s => s.delete(RECENT + k)); changed = true; }
+    if (m.f > l.f) { favKeys.add(k); await putRec(FAV, { ...rec, when: m.f }); changed = true; }
+    if (l.f && !m.f) { favKeys.delete(k); await idbDo('readwrite', s => s.delete(FAV + k)); changed = true; }
+    if (remember && m.t > l.t && !((p[k] || {}).t > m.t)) { p[k] = { n: m.n, t: m.t }; pos = true; }
+    if (l.t && !m.t && p[k] && p[k].t === l.t) { delete p[k]; pos = true; }
+  }
+  if (pos) { const now = positions(); for (const k of Object.keys(now)) if (p[k] && now[k].t > p[k].t) p[k] = now[k]; writePositions(p); }
+  return changed || pos;
+}
+function listText(lib) {
+  let s = '';
+  for (const [m, head] of [['f', 'Favourites'], ['r', 'Recent']]) {
+    const all = Object.values(lib).filter(e => e[m]).sort((a, b) => b[m] - a[m]); if (!all.length) continue;
+    s += head + '\n' + '-'.repeat(head.length) + '\n' + all.map(e => (e.title + ' (' + (e.path || e.name) + ')').replace(/[\r\n\u2028\u2029]+/g, ' ')).join('\n') + '\n\n';
+  }
+  return s;
+}
+function notesText(docs) {
+  let s = '';
+  for (const d of Object.values(docs)) {
+    s += d.title + '\n' + '-'.repeat(Math.min(60, d.title.length || 1)) + '\n';
+    for (const n of Object.keys(d.pages).sort((x, y) => x - y)) s += 'Page ' + n + (d.pages[n].t ? ': ' + d.pages[n].t.replace(/\s*[\r\n\u2028\u2029]+\s*/g, '\n    ') : '') + '\n';
+    s += '\n';
+  }
+  return s;
+}
+const writeFile = (docs, lib) => '// LuxFolio favourites, recents, bookmarks and notes. Read or copy this file as you like, but make changes in LuxFolio.\n//\n'
+  + (listText(lib) + notesText(docs)).split('\n').map(l => ('// ' + l).trimEnd()).join('\n') + '\n' + NVAR + '=(' + JSON.stringify({ v: 2, i: nb.i, docs, pf: ldir ? ldir.name : nb.pf, lib }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ');\n';
+function readFileText(text) {
+  if (!text.trim()) return null;
+  const a = text.lastIndexOf('\n' + NVAR + '=('), b = text.lastIndexOf(');');
+  if (a < 0 || b < a) throw new Error('not a notes file');
+  const d = JSON.parse(text.slice(a + NVAR.length + 3, b));
+  return { i: String(d.i || ''), docs: tidyDocs(d.docs), pf: typeof d.pf === 'string' ? d.pf : '', lib: d.lib ? tidyLib(d.lib) : null };   // lib is missing if an older LuxFolio wrote the file
+}
+async function mayWrite(ask) {
+  const m = { mode: 'readwrite' };
+  if (await ndir.queryPermission(m) === 'granted') return true;
+  if (!ask) return false;
+  noteAsked = true; return await ndir.requestPermission(m) === 'granted';
+}
+async function saveTo(dir, docs, lib) {
+  const w = await (await dir.getFileHandle(NFILE, { create: true })).createWritable();
+  try { await w.write(writeFile(docs, lib)); await w.close(); } catch (e) { try { await w.abort(); } catch (x) {} throw e; }
+}
+// Read the file, add our changes, and write it back only if there were any. One at a time.
+function syncNotes(ask, wipeNotes) {
+  // asking has to start straight from the click, so it does not wait in the queue
+  const ok = ndir ? mayWrite(ask).catch(() => false) : Promise.resolve(false);
+  nq = nq.then(async () => {
+    if (!ndir) return;
+    if (!await ok) { if (Object.keys(nb.p).length || listsWait) nproblem = nproblem || 'locked'; return; }
+    const sent = { ...nb.p }, seen = listsN; let got = null;
+    try { got = readFileText(await (await (await ndir.getFileHandle(NFILE)).getFile()).text()); }
+    catch (e) { if (e.name !== 'NotFoundError') { nproblem = e.name === 'NotAllowedError' ? 'locked' : 'unreadable'; return; } }
+    if (got && got.i) nb.i = got.i; else if (!nb.i) nb.i = Math.random().toString(36).slice(2, 12);
+    const docs = wipeNotes ? {} : mergeNotes(got ? got.docs : nb.c, sent);   // a file that has gone missing is made again from our copy
+    const L = await localLib(), G = got && got.lib, M = mergeLib(L, G || {}, G ? nb.b : {});
+    if (!got || !G || wipeNotes || Object.keys(sent).length || (ldir && ldir.name !== got.pf) || JSON.stringify(M) !== JSON.stringify(G)) await saveTo(ndir, docs, M);
+    nb.b = marksOf(M); nb.pf = ldir ? ldir.name : got && got.pf || nb.pf; if (seen === listsN) listsWait = false;
+    if (await applyLib(M, L)) showRecents();
+    nb.c = docs; for (const id of Object.keys(sent)) if (nb.p[id] === sent[id]) delete nb.p[id];
+    nproblem = ''; keepNotes();
+  }).catch(e => { console.error(e); nproblem = 'failed'; }).then(() => { showNotes(); showFix(); });
+  return nq;
+}
+// The notes file may sit next to the viewer. If so it is read without asking, even after the browser has been cleared.
+function loadBeside() {
+  return new Promise(res => {
+    if (location.protocol !== 'file:') { res(); return; }
+    const s = document.createElement('script'), end = () => { s.remove(); res(); };
+    s.charset = 'utf-8'; s.onload = end; s.onerror = end; s.src = encodeURIComponent(NFILE) + '?' + Date.now(); document.head.appendChild(s);
+  }).then(async () => {
+    const d = window[NVAR]; delete window[NVAR];
+    if (!d || typeof d !== 'object' || !d.i || (nb.i && nb.i !== String(d.i))) return;   // none there, or not the file in use
+    beside = true; nb.i = String(d.i); nb.c = tidyDocs(d.docs);
+    if (d.lib) {   // take in what is new in the file; what is new here waits until the file can be written
+      const L = await localLib(), G = tidyLib(d.lib); if (await applyLib(mergeLib(L, G, nb.b), L)) showRecents();
+      nb.b = marksOf(G); if (typeof d.pf === 'string') nb.pf = d.pf;
+    }
+    keepNotes();
+  });
+}
+async function startNotes() {
+  try { const d = JSON.parse(localStorage.getItem(NOTES)); if (d && d.p) nb = { i: String(d.i || ''), c: tidyDocs(d.c), p: d.p, b: d.b || {}, pf: String(d.pf || '') }; } catch (e) {}
+  nq = nq.then(async () => {
+    try { ndir = await idbDo('readonly', s => s.get(NDIR)) || null; ldir = await idbDo('readonly', s => s.get(LDIR)) || null; } catch (e) {}
+    await loadBeside().catch(console.error);
+  });
+  await nq; showNotes(); showFix(); return syncNotes(false);
+}
+async function pickDir() {
+  if (!window.showDirectoryPicker) { toast('This browser cannot keep a file. Chrome and Edge can.'); return null; }
+  try { return await showDirectoryPicker({ id: 'luxnotes', mode: 'readwrite' }); }
+  catch (e) { if (e.name !== 'AbortError') { console.error(e); toast('That folder could not be used. Please choose another.'); } return null; }
+}
+async function linkNotes() {
+  if (ndir && (nproblem === 'locked' || nproblem === 'failed')) { await syncNotes(true); if (!nproblem) { toast('Saved to your LuxFolio file'); return; } if (nproblem === 'locked') return; }
+  const dir = await pickDir(); if (!dir) return;
+  await nq;
+  try {   // moving to a folder that already has a different notes file: put the two together
+    let got = null; try { got = readFileText(await (await (await dir.getFileHandle(NFILE)).getFile()).text()); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    if (got && got.i !== nb.i) { for (const [k, d] of Object.entries(nb.c)) for (const [n, q] of Object.entries(d.pages)) if (!nb.p[nid(k, n)]) nb.p[nid(k, n)] = { t: q.t, title: d.title, at: q.at }; for (const id of Object.keys(nb.p)) if (nb.p[id].x) delete nb.p[id]; nb.c = {}; nb.b = {}; }
+  } catch (e) { console.error(e); nproblem = 'unreadable'; showNotes(); toast('There is a “' + NFILE + '” in that folder that LuxFolio cannot read, so nothing was changed'); return; }
+  ndir = dir; nproblem = ''; beside = false;
+  try { await idbDo('readwrite', s => s.put(dir, NDIR)); } catch (e) { console.error(e); }
+  await syncNotes(true); if (nproblem) return;
+  await loadBeside(); showNotes();
+  toast('Your lists and notes are now kept in “' + NFILE + '”');
+}
+// Before clearing: makes sure the LuxFolio file can be changed too, and that we know everything in it.
+// Returns false if it cannot be reached. Must be called straight from a click.
+async function reachFile() {
+  if (!nb.i) return true;
+  let dir = ndir;
+  if (!dir) { dir = await pickDir(); if (!dir) return false; try { await dir.getFileHandle(NFILE); } catch (e) { toast('There is no LuxFolio file in that folder'); return false; } }
+  ndir = dir; if (!await mayWrite(true).catch(() => false)) return false;
+  try { await idbDo('readwrite', s => s.put(dir, NDIR)); } catch (e) {}
+  nproblem = ''; await syncNotes(false); return !nproblem;
+}
+async function clearNotes() {
+  if (nb.i) { nb.p = {}; await syncNotes(false, true); if (nproblem) throw new Error('could not empty the file'); }
+  nb.c = {}; nb.p = {}; nproblem = ''; keepNotes(); showNotes();
+}
+function whereNotes() {
+  const wait = Object.keys(nb.p).length, can = !!window.showDirectoryPicker;
+  if (nproblem === 'full') return ['The browser has run out of room, so your last change is not saved.', can ? 'Keep them in a file…' : ''];
+  if (ndir && nproblem === 'unreadable') return ['LuxFolio cannot read “' + NFILE + '”. Your notes are safe in this browser.', 'Choose another folder…'];
+  if (ndir && nproblem === 'failed') return ['Could not save to the folder “' + ndir.name + '”. Your changes are waiting in this browser.', 'Try again…'];
+  if (ndir && wait && nproblem) return [(wait === 1 ? 'One change is' : wait + ' changes are') + ' waiting to go into your LuxFolio file.', 'Save to the file…'];
+  if (ndir && listsWait && nproblem) return ['Your latest changes are waiting to go into your LuxFolio file.', 'Save to the file…'];
+  if (ndir) return ['Kept in “' + NFILE + '” in the folder “' + ndir.name + '”, so clearing the browser does not lose them.' + (beside ? '' : ' If you do clear it, choose that folder here again.'), 'Change folder…'];
+  if (nb.i) return [wait ? 'Your last changes are only in this browser. Choose the folder with your LuxFolio file to save them.' : 'Read from “' + NFILE + '”. To save changes there, choose its folder again.', 'Choose folder…'];
+  return ['Kept in this browser only. Clearing the browser would lose them.', can ? 'Keep them in a file…' : ''];
+}
+const hereFolder = () => { try { return location.protocol === 'file:' ? decodeURIComponent(location.pathname).replace(/\/[^/]*$/, '').replace(/^\/([A-Za-z]:)/, '$1').replace(/\//g, /^\/[A-Za-z]:/.test(location.pathname) ? '\\' : '/') : ''; } catch (e) { return ''; } };
+function headingFor(n) { let best = ''; for (const b of $('tocList').querySelectorAll('button[data-n]')) if (+b.dataset.n <= n) best = b.querySelector('.tt').textContent; return best; }
+function showNotes() { drawRibbons(); markNotes(); if (side === 'notes') listNotes(); if (!$('note').hidden) sayNote(); }
+function drawRibbons() {
+  const pages = docNotes();
+  for (const P of book) {
+    if (!P.el) continue; const was = P.el.querySelector('.ribbon'), q = P.n != null && pages[P.n];
+    if (!q) { if (was) was.remove(); continue; }
+    const b = was || document.createElement('button'); b.className = 'ribbon'; b.title = q.t || 'Page ' + P.n + ' is bookmarked. Click to add a note.'; b.setAttribute('aria-label', 'Bookmark on page ' + P.n);
+    if (was) continue;
+    b.style[book.indexOf(P) % 2 ? 'left' : 'right'] = Math.min(Math.hypot(pageW, pageH) / 5 + 10, pageW - 70) + 'px';   // clear of the corner that lifts when the mouse comes near
+    for (const ev of ['mousedown', 'touchstart', 'pointerdown']) b.addEventListener(ev, e => e.stopPropagation());
+    b.addEventListener('click', e => { e.stopPropagation(); noteFor && noteFor.n === P.n && !$('note').hidden ? closeNote(true) : openNote(P.n); });
+    P.el.appendChild(b);
+  }
+}
+const pagesShown = () => visibleIdx().map(i => book[i] && book[i].n).filter(Boolean);
+function markNotes() {
+  const pages = docNotes(), vis = pagesShown(), on = vis.some(n => pages[n]);
+  $('markBtn').classList.toggle('on', on); $('markBtn').setAttribute('aria-pressed', on); $('markBtn').title = (on ? 'Open the note on this page' : 'Bookmark this page') + ' (B)'; $('markBtn').setAttribute('aria-label', on ? 'Open the note on this page' : 'Bookmark this page');
+  let cur = null; for (const r of $('notesList').querySelectorAll('.nrow')) { const c = vis.includes(+r.dataset.n); r.classList.toggle('cur', c); if (c && !cur) cur = r; }
+  if (side === 'notes') scrollToRow($('notesList'), cur);
+  if (!$('note').hidden && noteFor && !vis.some(n => n === noteFor.n || (noteFor.pick || []).includes(n))) closeNote();
+}
+function listNotes() {
+  const pages = docNotes(), box = $('notesList'), ns = Object.keys(pages).sort((a, b) => a - b), top = box.scrollTop; box.innerHTML = '';
+  if (!ns.length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = 'Nothing marked yet. Click the ribbon in the toolbar, or press B, to bookmark a page and add a note.'; box.appendChild(d); }
+  for (const n of ns) {
+    const r = document.createElement('div'), go = document.createElement('button'), ed = document.createElement('button'), hd = document.createElement('span'), pg = document.createElement('b'), tx = document.createElement('span');
+    r.className = 'nrow'; r.dataset.n = n; go.className = 'go'; ed.className = 'ed'; hd.className = 'hd'; tx.className = 'tx';
+    pg.textContent = 'Page ' + n; hd.append(pg, ' ' + headingFor(+n)); tx.textContent = pages[n].t || 'No note'; tx.classList.toggle('no', !pages[n].t);
+    go.append(hd, tx); go.onclick = () => goToPdfPage(+n);
+    ed.textContent = '✎'; ed.title = 'Edit this note'; ed.setAttribute('aria-label', 'Edit the note on page ' + n);
+    ed.onclick = () => { const there = pagesShown().includes(+n); goToPdfPage(+n); setTimeout(() => openNote(+n), there ? 0 : 1050); };
+    r.append(go, ed); box.appendChild(r);
+  }
+  box.scrollTop = top;
+  const [say, btn] = whereNotes(), here = hereFolder();
+  $('notesWhere').textContent = say; $('notesDir').textContent = btn; $('notesDir').hidden = !btn;
+  if (btn && !ndir && here) { const t = document.createElement('div'); t.style.marginTop = '6px'; t.textContent = 'Best folder to choose: ' + here; $('notesWhere').append(t); }
+  $('notesSave').hidden = !ns.length; markNotes();
+}
+let noteFor = null, noteT = 0;   // {k, n} being written, {pick: [pages]} while choosing, {n, gone} just removed
+function openNote(n) {
+  if (shared || docPriv || !flip) return;
+  flushNote(); const pages = docNotes();
+  if (!pages[n]) return;
+  noteFor = { k: storeKey, n, title: docTitle }; $('noteText').value = pages[n].t; paintNote(); $('noteText').focus();
+}
+function addMark(n) { if (!docNotes()[n]) { setNote(storeKey, n, '', docTitle); syncNotes(!noteAsked); } openNote(n); }
+function markClick() {
+  if (shared || docPriv || !flip) return;
+  if (!$('note').hidden) { closeNote(true); return; }
+  const vis = pagesShown(), pages = docNotes(), has = vis.find(n => pages[n]);
+  if (has) openNote(has); else if (vis.length === 1) addMark(vis[0]);
+  else if (vis.length) { noteFor = { pick: vis }; paintNote(); $('notePick').querySelector('button').focus(); }
+}
+function paintNote() {
+  const f = noteFor, pick = !!f.pick, pages = docNotes(), other = !pick && !f.gone && pagesShown().find(n => n !== f.n);
+  $('noteHd').textContent = pick ? 'Which page?' : f.gone != null ? 'Bookmark removed' : 'Page ' + f.n + ' bookmarked';
+  $('notePick').hidden = !pick; $('notePick').innerHTML = '';
+  if (pick) for (const n of f.pick) { const b = document.createElement('button'); b.textContent = 'Page ' + n; b.onclick = () => addMark(n); $('notePick').appendChild(b); }
+  $('noteText').hidden = $('noteSay').hidden = pick || f.gone != null; $('noteDel').hidden = pick || f.gone != null; $('noteUndo').hidden = f.gone == null; $('noteDone').textContent = pick ? 'Cancel' : 'Done'; $('noteDone').classList.toggle('primary', !pick);
+  $('noteOther').hidden = !other; if (other) { $('noteOther').textContent = pages[other] ? 'Open the note on page ' + other : 'Bookmark page ' + other + ' too'; $('noteOther').onclick = () => pages[other] ? openNote(other) : addMark(other); }
+  $('note').hidden = false; sayNote(); placeNote();
+}
+function sayNote() {
+  if (!noteFor || noteFor.pick || noteFor.gone != null) return;
+  const wait = Object.keys(nb.p).length;
+  $('noteSay').textContent = nproblem === 'full' ? 'Not saved. The browser has run out of room.' : !ndir && nb.i ? 'Saved in this browser for now. Press N to reconnect your LuxFolio file.' : !ndir ? 'Saves as you type, in this browser.' : nproblem ? 'Saved in this browser for now. Press N to save it to your LuxFolio file.' : wait ? 'Saves as you type.' : 'Saved in your LuxFolio file.';
+}
+function placeNote() {   // beside the page it belongs to, and always fully on screen
+  const el = $('note'), P = book.find(q => q.n === (noteFor.n || noteFor.pick[noteFor.pick.length - 1])); if (!P) return;
+  const r = P.el.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, left = book.indexOf(P) % 2 === 1;
+  let x = left ? r.left + 26 : r.right - w - 26; const y = r.top + (noteFor.pick ? 30 : Math.min(78, r.height * .16));
+  if (noteFor.pick) x = r.left - w / 2;
+  el.style.left = Math.max(10, Math.min(innerWidth - w - 10, x)) + 'px'; el.style.top = Math.max(10, Math.min(innerHeight - h - 10, y)) + 'px';
+}
+function flushNote() {
+  clearTimeout(noteT); const f = noteFor; if (!f || !f.k || f.gone != null) return;
+  const q = (allNotes()[f.k] || { pages: {} }).pages[f.n], t = $('noteText').value.trim(); if (q && q.t !== t) { setNote(f.k, f.n, t, f.title); return true; }
+}
+function closeNote(clicked) {
+  if ($('note').hidden) return;
+  const changed = flushNote(); noteFor = null; $('note').hidden = true; if (document.activeElement && $('note').contains(document.activeElement)) document.activeElement.blur();
+  if (changed || (clicked && Object.keys(nb.p).length)) syncNotes(!!clicked && !noteAsked); armAuto();
+}
+$('markBtn').onclick = markClick;
+$('noteText').oninput = () => { clearTimeout(noteT); noteT = setTimeout(() => { if (flushNote()) syncNotes(false); }, 700); };
+$('noteDone').onclick = () => closeNote(true);
+$('noteDel').onclick = () => { const f = noteFor, t = $('noteText').value.trim(); clearTimeout(noteT); noteFor = { ...f, gone: t }; setNote(f.k, f.n, null); syncNotes(!noteAsked); paintNote(); $('noteUndo').focus(); };
+$('noteUndo').onclick = () => { const f = noteFor; setNote(f.k, f.n, f.gone, f.title); syncNotes(false); noteFor = null; openNote(f.n); };
+$('notesDir').onclick = linkNotes;
+$('notesSave').onclick = () => { const d = allNotes()[storeKey]; if (d) download(new Blob(['\ufeff' + notesText({ d }).replace(/\n/g, '\r\n')], { type: 'text/plain' }), safeName(docTitle) + ' notes.txt'); };
+window.addEventListener('pagehide', flushNote);
+document.addEventListener('visibilitychange', () => { if (document.hidden && listsWait && !shared) syncNotes(false); });
+// ---------- private reading ----------
+function setPriv(on) {
+  priv = !!on; $('privOn').checked = priv; $('privRow').classList.toggle('on', priv);
+  $('privSay').textContent = priv ? 'On. The PDFs you open will not be remembered.' : 'Read without leaving a trace here.';
+}
+$('privOn').onchange = e => { setPriv(e.target.checked); if (pdf && priv !== docPriv) toast(priv ? 'Private from the next PDF you open' : 'Back to normal from the next PDF you open'); };
+setPriv(false);
 
 // ---------- page-turn sound: made here from shaped noise, so there is no sound file ----------
 let soundOn = pref('sound', '1') !== '0', audio = null, rustles = [], lastTurn = 0;
@@ -638,7 +1045,7 @@ function armAuto(ms) { clearTimeout(autoT); if (auto) autoT = setTimeout(autoTur
 function autoTurn() {
   if (!auto || !flip) return;
   // wait politely while the reader is doing something else
-  if (document.hidden || zooming || editMode || !$('menu').hidden || $('clearDlg').open || document.body.classList.contains('library') || /user_fold|flipping/.test(flip.getState())) { armAuto(1000); return; }
+  if (document.hidden || zooming || editMode || !$('menu').hidden || $('clearDlg').open || !$('note').hidden || document.body.classList.contains('library') || /user_fold|flipping/.test(flip.getState())) { armAuto(1000); return; }
   const vis = visibleIdx();
   if (vis[vis.length - 1] >= book.length - 1) {
     if (!autoLoop) { setAuto(false); return; }
@@ -652,13 +1059,13 @@ let thumbPdf = null, thumbKey = '', thumbCanvas = new Map(), thumbQueue = [], th
 let side = '';
 function showSide(what, keep) {
   side = what;
-  for (const [m, btn] of [['thumbs', 'thumbsBtn'], ['toc', 'tocBtn'], ['find', 'findBtn']]) {
+  for (const [m, btn] of [['thumbs', 'thumbsBtn'], ['toc', 'tocBtn'], ['find', 'findBtn'], ['notes', 'notesBtn']]) {
     document.body.classList.toggle(m, side === m);
     $(btn).classList.toggle('on', side === m); $(btn).setAttribute('aria-pressed', side === m);
   }
-  if (side) $('sideTitle').textContent = { toc: 'Table of contents', thumbs: 'Thumbnails', find: 'Search' }[side];
+  if (side) $('sideTitle').textContent = { toc: 'Table of contents', thumbs: 'Thumbnails', find: 'Search', notes: 'Bookmarks and notes' }[side];
   if (keep !== false && !shared) { try { localStorage.setItem('fbanim:side', side === 'find' ? '' : side); } catch (e) {} }
-  markThumbs(); markToc(); book.forEach(drawHits);
+  markThumbs(); markToc(); book.forEach(drawHits); if (side === 'notes') listNotes();
   if (side === 'find') { $('findBox').focus(); $('findBox').select(); }
 }
 
@@ -788,7 +1195,7 @@ function updateUI() {
   const vis = visibleIdx(), P = book[vis[0]] || {}, Q = book[vis[1]] || {};
   $('pageInput').value = P.n || Q.n || pdf.numPages;
   $('pageCount').textContent = 'of ' + pdf.numPages;
-  markThumbs(); markToc(); savePage(+$('pageInput').value);
+  markThumbs(); markToc(); markNotes(); savePage(+$('pageInput').value);
 }
 function renderAround() {
   const vis = visibleIdx(); if (!vis.length) return;
@@ -1182,9 +1589,9 @@ function setPic(field, value) {
   const n = selected.n;
   if (field === 'effect') rerender(P => P.n === n, true); else replayVisible();
 }
-function toggleEdit() {
-  if (shared || !pdf) return;
-  editMode = !editMode; $('panel').hidden = !editMode;
+function toggleEdit(force) {
+  if (shared || !pdf || (docPriv && force !== true)) return;
+  editMode = force === true ? false : !editMode; $('panel').hidden = !editMode;
   document.body.classList.toggle('editing', editMode);
   if (!editMode) selected = null;
   syncPanel();
@@ -1234,13 +1641,14 @@ $('prevArrow').onclick = () => flip && flip.flipPrev();
 $('nextArrow').onclick = () => flip && flip.flipNext();
 $('backCover').onchange = () => { if (pdf) buildBook(0); };
 $('animOn').onchange = e => { settings.enabled = e.target.checked; save(); rerender(); book.forEach(drawBoxes); };
-$('editBtn').onclick = toggleEdit;
+$('editBtn').onclick = () => toggleEdit();
 $('shareBtn').onclick = saveShareable;
 $('thumbsBtn').onclick = () => showSide(side === 'thumbs' ? '' : 'thumbs');
 $('tocBtn').onclick = () => showSide(side === 'toc' ? '' : 'toc');
 $('findBtn').onclick = () => showSide(side === 'find' ? '' : 'find');
+$('notesBtn').onclick = () => { if (!shared && !docPriv) showSide(side === 'notes' ? '' : 'notes'); };
 $('thumbsClose').onclick = () => showSide('');
-try { const m = localStorage.getItem('fbanim:side'); if (m === 'thumbs' || m === 'toc') showSide(m, false); } catch (e) {}
+try { const m = localStorage.getItem('fbanim:side'); if (m === 'thumbs' || m === 'toc' || m === 'notes') showSide(m, false); } catch (e) {}
 $('btnPrev').onclick = () => flip && flip.flipPrev();
 $('btnNext').onclick = () => flip && flip.flipNext();
 $('btnFront').onclick = () => { if (flip) { flip.turnToPage(0); settle(); } };
@@ -1283,23 +1691,30 @@ function showMenu(on) {
 $('menuBtn').onclick = () => showMenu($('menu').hidden);
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn, #clearDlg')) showMenu(false); }, true);
 for (const b of ['editBtn', 'shareBtn']) $(b).addEventListener('click', () => showMenu(false));
-function askClear() { showMenu(false); $('clrHist').checked = true; $('clrFavN').textContent = favKeys.size ? ' (' + favKeys.size + ')' : ''; $('clrFav').checked = $('clrWork').checked = $('clrPrefs').checked = false; $('clrGo').disabled = false; $('clearDlg').showModal(); }
+function askClear() { showMenu(false); $('clrHist').checked = true; $('clrFavN').textContent = favKeys.size ? ' (' + favKeys.size + ')' : ''; $('clrNotesN').textContent = countNotes() ? ' (' + countNotes() + ')' : ''; $('clrNotesSay').textContent = 'Every marked page and everything you wrote. This can\'t be undone.'; $('clrFileSay').hidden = !nb.i; $('clrFileSay').textContent = 'History, favourites and notes you clear are removed from your LuxFolio file too.' + (ndir ? '' : ' You will be asked for the folder it is in.'); closeNote();
+  $('clrNotes').checked = $('clrFav').checked = $('clrWork').checked = $('clrPrefs').checked = false; $('clrGo').disabled = false; $('clearDlg').showModal(); }
 $('clearBtn').onclick = $('clearLink').onclick = askClear;
 $('clrCancel').onclick = () => $('clearDlg').close();
-for (const c of ['clrHist', 'clrFav', 'clrWork', 'clrPrefs']) $(c).onchange = () => { $('clrGo').disabled = !($('clrHist').checked || $('clrFav').checked || $('clrWork').checked || $('clrPrefs').checked); };
+for (const c of ['clrHist', 'clrFav', 'clrNotes', 'clrWork', 'clrPrefs']) $(c).onchange = () => { $('clrGo').disabled = !($('clrHist').checked || $('clrFav').checked || $('clrNotes').checked || $('clrWork').checked || $('clrPrefs').checked); };
 $('clrGo').onclick = async () => {
-  const h = $('clrHist').checked, f = $('clrFav').checked, w = $('clrWork').checked, p = $('clrPrefs').checked;
+  const h = $('clrHist').checked, f = $('clrFav').checked, w = $('clrWork').checked, p = $('clrPrefs').checked, nt = $('clrNotes').checked; let left = false;
   $('clrGo').disabled = true;
   try {
-    if (f) await clearFavourites();
-    if (h) await clearHistory();
+    if (nt || f || h) left = !await reachFile();   // first, while the click still counts as permission
+    if (!left) {
+      if (f) await clearFavourites();
+      if (h) await clearHistory();
+      if (nt) await clearNotes();
+      if ((f || h) && nb.i) { listsChanged(); await syncNotes(false); if (nproblem) throw new Error('could not update the file'); }
+    }
     if (w) await clearWork();
-    if (p) for (const k of PREFS) localStorage.removeItem(k);
+    if (p) { for (const k of PREFS) localStorage.removeItem(k); ldir = null; await idbDo('readwrite', s => s.delete(LDIR)); }
   } catch (e) { console.error(e); $('clearDlg').close(); toast('Some of it could not be cleared. Please try again.'); return; }
   $('clearDlg').close();
-  if (w || p) location.reload(); else toast(h && f ? 'History and favourites cleared' : f ? 'Favourites cleared' : 'History cleared');   // start afresh, so nothing still open can be saved back
+  if (left) { toast((w || p ? 'Only the rest was cleared. ' : 'Nothing was cleared. ') + 'Your LuxFolio file could not be reached, so its contents are still there.'); if (w || p) setTimeout(() => location.reload(), 2600); return; }
+  if (w || p) location.reload(); else toast([h, f, nt].filter(Boolean).length > 1 ? 'Cleared' : nt ? 'Bookmarks and notes cleared' : f ? 'Favourites cleared' : 'History cleared');   // start afresh, so nothing still open can be saved back
 };
-$('rememberOn').onchange = async e => { remember = e.target.checked; setPref('remember', remember ? '1' : '0'); if (!remember) { await clearHistory(true).catch(console.error); toast('History cleared, and nothing more will be remembered'); } else { histPaused = false; savePage(+$('pageInput').value); } };
+$('rememberOn').onchange = async e => { remember = e.target.checked; setPref('remember', remember ? '1' : '0'); if (!remember) { await clearHistory(true).catch(console.error); if (nb.i) { listsChanged(); await syncNotes(true); } toast(nb.i && (nproblem || !ndir) ? 'History cleared here. Choose your LuxFolio folder in Settings to clear it from the file too.' : 'History cleared, and nothing more will be remembered'); } else { histPaused = false; savePage(+$('pageInput').value); } };
 $('zoomBtn').onclick = () => showZoom(!zooming);
 $('zoomClose').onclick = () => showZoom(false);
 $('zoomIn').onclick = () => zoomStep(1);
@@ -1406,6 +1821,7 @@ $('pageInput').addEventListener('keydown', e => {
 document.addEventListener('keydown', e => {
   const ae = document.activeElement, lib = document.body.classList.contains('library');
   if ($('clearDlg').open) return;
+  if (e.key === 'Escape' && !$('note').hidden) { closeNote(true); return; }
   if (e.key === 'Escape' && !$('menu').hidden) { showMenu(false); return; }
   if (lib) { if (e.key === 'Escape') showLibrary(false); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && flip) { e.preventDefault(); if (side === 'find') { $('findBox').focus(); $('findBox').select(); } else showSide('find'); return; }
@@ -1423,6 +1839,8 @@ document.addEventListener('keydown', e => {
   else if (e.key === 's' || e.key === 'S' || e.key === '/') { e.preventDefault(); $('findBtn').click(); }
   else if (e.key === 'p' || e.key === 'P') $('autoBtn').click();
   else if ((e.key === 'v' || e.key === 'V') && !shared) $('favBtn').click();
+  else if ((e.key === 'b' || e.key === 'B') && !shared) { e.preventDefault(); $('markBtn').click(); }
+  else if ((e.key === 'n' || e.key === 'N') && !shared) $('notesBtn').click();
   else if ((e.key === 'o' || e.key === 'O') && !shared) $('openBtn').click();
   else if (e.key === 't' || e.key === 'T') $('thumbsBtn').click();
   else if (e.key === 'z' || e.key === 'Z') { if (!e.ctrlKey && !e.metaKey) $('zoomBtn').click(); }
@@ -1463,7 +1881,7 @@ let lastStage = '';
 new ResizeObserver(() => {
   const st = $('stage'), sz = st.clientWidth + 'x' + st.clientHeight;
   if (sz === lastStage) return; lastStage = sz;
-  clearTimeout(rT); rT = setTimeout(() => { if (flip) buildBook(flip.getCurrentPageIndex()); }, 200);
+  clearTimeout(rT); rT = setTimeout(() => { if (flip) buildBook(flip.getCurrentPageIndex()); if (!$('note').hidden) placeNote(); }, 200);
 }).observe($('stage'));
 
 // A shareable copy carries its PDF and settings inside it and opens straight to the book.
@@ -1471,7 +1889,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const emb = $('embedded');
   setFinish(finish, false); setBinding(binding, false); setSound(soundOn, false);
   $('autoEvery').value = autoEvery; $('autoLoop').checked = autoLoop; $('rememberOn').checked = remember;
-  if (!emb) { syncPanel(); showRecents(); return; }
+  if (!emb) { syncPanel(); showRecents(); startNotes().catch(console.error); return; }
   try {
     const d = JSON.parse(emb.textContent);
     shared = true; document.body.classList.add('shared'); showSide('', false);

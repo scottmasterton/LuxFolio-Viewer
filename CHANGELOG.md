@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0 – 18 December 2026
+
+- Favourites and recents, with their covers and pages, are kept in `LuxFolio notes.txt` along with bookmarks and notes, so clearing the browser does not lose them
+- Choose your PDF folder in Settings, and PDFs are found again wherever they are moved inside it
+- Clearing history or favourites removes them from the file too
+
+## 1.2.0 – 17 December 2026
+
+- Private reading: a switch on the opening screen. PDFs opened while it is on are not remembered
+- Bookmark a page and add a note (B), with a list of them in the sidebar (N)
+- Bookmarks and notes can be kept in a file, `LuxFolio notes.txt`, so clearing the browser does not lose them
+- Clear bookmarks and notes separately from everything else
+
 ## 1.1.0 – 17 December 2026
 
 - Favourites: star a magazine on its cover or while reading (V). They sit in their own tab beside Recent, with no limit

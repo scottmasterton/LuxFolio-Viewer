@@ -23,6 +23,8 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 - Auto-play and page-turn sound
 - Pictures that slide into place, and pictures you can swap for a video or slideshow
 - Recent magazines and favourites, reopened at the page you left
+- Page bookmarks and notes, kept in the browser or in a file you can back up
+- Private reading, which remembers nothing about the PDFs you open
 - Saves a shareable copy: one HTML file with the PDF built in
 
 | Key | Does |
@@ -32,6 +34,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 | C, T, S | Contents, thumbnails, search |
 | Z | Zoom |
 | V | Add to or remove from favourites |
+| B, N | Bookmark this page, list bookmarks and notes |
 | P | Auto-play |
 | M, G | Magazine or book, glossy or matte |
 | F | Full screen |
@@ -39,9 +42,20 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 
 ## Privacy
 
-Nothing is sent anywhere. Recent magazines, favourites, reading positions, animations, videos and preferences are kept in your own browser, and **Settings > Clear history and favourites** removes them. Searches are never saved.
+Nothing is sent anywhere. Recent magazines, favourites, bookmarks and notes, reading positions, animations, videos and preferences are kept in your own browser, and **Settings > Clear saved details** removes them. Searches are never saved.
 
-A shareable copy contains the PDF, its animations and any videos or slideshow pictures you added. It contains no history, no favourites and no original file names. Details stored inside those files, such as an author name in the PDF or a location in a photo, are still there.
+A shareable copy contains the PDF, its animations and any videos or slideshow pictures you added. It contains no history, no favourites, no notes and no original file names. Details stored inside those files, such as an author name in the PDF or a location in a photo, are still there.
+
+### Keeping your lists and notes safe
+
+In **Settings > Folders**:
+
+- **Keep my lists and notes safe**: choose the folder that has `LuxFolio Viewer.html` in it. LuxFolio writes `LuxFolio notes.txt` there, holding your favourites, recents, bookmarks and notes. If the browser is cleared, they come back when LuxFolio is next opened; choose the folder again to carry on saving to the file.
+- **Your PDF folder**: choose the main folder you keep PDFs in. LuxFolio only reads it. PDFs are found again wherever they are moved inside it.
+
+The file lists names, covers and notes in a form anyone using the computer can read, and `.gitignore` keeps it out of this project. Animations, videos and slideshows are not in it. **Clear saved details** removes what you clear from the file as well.
+
+LuxFolio loads that file as a small script, because a page opened from disk cannot read a neighbouring file any other way. Only put a file there that LuxFolio made.
 
 ## Change it
 

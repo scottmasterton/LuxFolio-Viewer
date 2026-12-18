@@ -222,7 +222,7 @@
   #menu .pair { display: flex; background: rgba(255,255,255,.06); border-radius: 9px; padding: 3px; } #menu .pair button { padding: 6px 11px; font-size: 13px; }
   #menu label.opt { padding: 6px 0; color: var(--ink); font-size: 14px; white-space: normal; display: flex; }
   #menu .wide { width: 100%; background: rgba(255,255,255,.06); margin-top: 6px; }
-  #recents { display: flex; flex-direction: column; align-items: center; gap: 14px; margin: 76px 0 40px; max-width: 94%; }
+  #recents { display: flex; flex-direction: column; align-items: center; gap: 14px; margin: 52px 0 40px; max-width: 94%; }
   #recents .rh { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); }
   #recents .rh #clearLink { font-size: 12.5px; color: var(--muted); padding: 5px 9px; }
   #recents .rh { flex-wrap: wrap; justify-content: center; }
@@ -233,6 +233,9 @@
   .rcard .star svg, .starBtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; display: block; }
   .rcard .star.faved { color: var(--accent); } .rcard .star.faved svg, .starBtn.faved svg { fill: currentColor; }
   .rcard.gone .go { opacity: .35; }
+  #fixBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; max-width: 760px; padding: 12px 16px; background: var(--bar); border: 1px solid #5b5048; border-radius: 12px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+  #fixSay { overflow-wrap: anywhere; } #fixBar .fb { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; } #fixBar button { background: rgba(255,255,255,.09); font-size: 13.5px; }
+  #menu .fold { margin: 8px 0 12px; font-size: 14px; } #menu .fold b { font-weight: 500; } #menu .fold small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; } #menu .fold .wide { justify-content: center; font-size: 13px; }
   #recentList { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
   #recents .rh label { display: flex; align-items: center; gap: 8px; margin: 0 4px 0 14px; font-size: 12.5px; color: var(--muted); } #recents .rh input { width: 130px; cursor: pointer; }
   .rcard { position: relative; width: calc(var(--cover, 420px) * .78 + 16px); max-width: 88vw; }
@@ -252,4 +255,38 @@
   #clearDlg h3 { margin: 0 0 10px; font-size: 19px; } #clearDlg p { margin: 10px 0; color: var(--muted); font-size: 13px; }
   #clearDlg label { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0; cursor: pointer; } #clearDlg label input { margin-top: 4px; }
   #clearDlg small { display: block; color: var(--muted); font-size: 12.5px; } #clearDlg .end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  body.private .nopriv, body.shared #privRow { display: none !important; }
+  #privTag { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--accent); border: 1px solid var(--accent); border-radius: 9px; padding: 4px 12px; white-space: nowrap; }
+  #privRow { display: flex; align-items: center; gap: 13px; text-align: left; margin-top: 8px; padding: 9px 15px; background: var(--bar); border: 1px solid #40372f; border-radius: 12px; color: var(--ink); cursor: pointer; }
+  #privRow.on { border-color: var(--accent); } #privRow.on > svg { color: var(--accent); }
+  #privRow b { display: block; font-size: 14px; font-weight: 600; } #privRow small { font-size: 12.5px; color: var(--muted); }
+  #privRow input { appearance: none; flex: none; width: 42px; height: 24px; margin: 0 0 0 6px; border-radius: 12px; background: #5b5048; position: relative; cursor: pointer; transition: background .15s; }
+  #privRow input::after { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); transition: transform .15s; }
+  #privRow input:checked { background: var(--accent); } #privRow input:checked::after { transform: translateX(18px); background: #1d1712; }
+  #privRow input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .ribbon, .ribbon:hover:not(:disabled) { position: absolute; top: 0; width: 26px; height: 52px; padding: 0; z-index: 9; border-radius: 0; background: #b8472f; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%); }
+  .ribbon:hover:not(:disabled) { background: #d0573c; }
+  body.editing .ribbon { display: none; }
+  #markBtn.on svg { fill: currentColor; }
+  body.loaded.notes #thumbs { display: flex; width: min(300px, 45vw); }
+  body:not(.notes) #notesPane { display: none; }
+  #notesPane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #notesList { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 10px 10px; scrollbar-width: thin; scrollbar-color: #5a4f46 transparent; }
+  #notesList .none { padding: 8px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  .nrow { display: flex; align-items: flex-start; border-radius: 10px; margin-bottom: 4px; } .nrow.cur { background: rgba(217,163,91,.16); box-shadow: inset 0 0 0 1px var(--accent); }
+  .nrow .go { flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px; text-align: left; white-space: normal; line-height: 1.4; }
+  .nrow .hd { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; } .nrow .hd b { color: var(--ink); font-weight: 600; margin-right: 5px; }
+  .nrow .tx { overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; } .nrow .tx.no { color: var(--muted); }
+  .nrow .ed { padding: 6px 10px; margin: 5px 4px 0 0; color: var(--muted); }
+  #notesFoot { padding: 12px 14px 14px; border-top: 1px solid rgba(255,255,255,.09); }
+  #notesWhere { font-size: 12.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+  #notesFoot .wide { width: 100%; justify-content: center; background: rgba(255,255,255,.07); margin-top: 8px; font-size: 13px; }
+  #note { position: fixed; z-index: 45; width: 330px; max-width: calc(100vw - 20px); background: #1b1613; border: 1px solid #40372f; border-radius: 14px; padding: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.6); font-size: 14px; }
+  #note .nh { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; }
+  #noteText { display: block; width: 100%; height: 108px; margin-top: 12px; resize: vertical; max-height: 50vh; font: inherit; font-size: 15px; line-height: 1.45; color: var(--ink); background: #120f0d; border: 1px solid #5b5048; border-radius: 9px; padding: 10px 12px; }
+  #noteText:focus { outline: 2px solid var(--accent); outline-offset: -1px; } #noteText::placeholder { color: var(--muted); }
+  #noteSay { margin-top: 8px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  #noteOther { margin-top: 6px; padding: 6px 0; font-size: 13px; color: var(--accent); } #noteOther:hover { background: none; text-decoration: underline; }
+  #note .pk { display: flex; gap: 8px; margin-top: 12px; } #note .pk button { flex: 1; justify-content: center; background: rgba(255,255,255,.08); }
+  #note .end { display: flex; justify-content: space-between; margin-top: 12px; } #noteDone { margin-left: auto; }
   [hidden] { display: none !important; }
