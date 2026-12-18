@@ -268,13 +268,17 @@
   .ribbon:hover:not(:disabled) { background: #d0573c; }
   body.editing .ribbon { display: none; }
   #markBtn.on svg { fill: currentColor; }
-  body.loaded.notes #thumbs { display: flex; width: min(300px, 45vw); }
+  body.loaded.notes #thumbs { display: flex; width: min(320px, 45vw); }
   body:not(.notes) #notesPane { display: none; }
   #notesPane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   #notesList { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 10px 10px; scrollbar-width: thin; scrollbar-color: #5a4f46 transparent; }
   #notesList .none { padding: 8px; font-size: 13px; line-height: 1.5; color: var(--muted); }
   .nrow { display: flex; align-items: flex-start; border-radius: 10px; margin-bottom: 4px; } .nrow.cur { background: rgba(217,163,91,.16); box-shadow: inset 0 0 0 1px var(--accent); }
-  .nrow .go { flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px; text-align: left; white-space: normal; line-height: 1.4; }
+  #notesTabs { margin: 0 10px 10px; } #notesTabs button { flex: 1; justify-content: center; padding: 7px 8px; font-size: 13px; }
+  #notesList h5 { margin: 14px 8px 5px; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--accent); overflow-wrap: anywhere; } #notesList h5:first-child { margin-top: 2px; }
+  .nrow .th { flex: none; width: 76px; min-height: 54px; border-radius: 3px; background: rgba(255,255,255,.07); overflow: hidden; box-shadow: 0 2px 7px rgba(0,0,0,.45); } .nrow .th img { display: block; width: 100%; }
+  .nrow .co { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .nrow .go { flex: 1; min-width: 0; align-items: flex-start; gap: 12px; padding: 10px; text-align: left; white-space: normal; line-height: 1.4; }
   .nrow .hd { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; } .nrow .hd b { color: var(--ink); font-weight: 600; margin-right: 5px; }
   .nrow .tx { overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; } .nrow .tx.no { color: var(--muted); }
   .nrow .ed { padding: 6px 10px; margin: 5px 4px 0 0; color: var(--muted); }

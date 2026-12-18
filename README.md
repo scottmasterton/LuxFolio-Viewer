@@ -23,7 +23,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 - Auto-play and page-turn sound
 - Pictures that slide into place, and pictures you can swap for a video or slideshow
 - Recent magazines and favourites, reopened at the page you left
-- Page bookmarks and notes, kept in the browser or in a file you can back up
+- Page bookmarks and notes with a picture of each page, for this PDF or all of them, kept in the browser or in a file you can back up
 - Private reading, which remembers nothing about the PDFs you open
 - Saves a shareable copy: one HTML file with the PDF built in
 

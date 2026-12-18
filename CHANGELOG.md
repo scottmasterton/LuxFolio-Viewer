@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0 – 18 December 2026
+
+- A small picture of the page beside each bookmark and note
+- All notes: a second tab in the notes sidebar, listing the notes from every PDF. Clicking one opens that PDF at the page
+
 ## 1.3.0 – 18 December 2026
 
 - Favourites and recents, with their covers and pages, are kept in `LuxFolio notes.txt` along with bookmarks and notes, so clearing the browser does not lose them

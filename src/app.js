@@ -180,7 +180,9 @@ async function openFile(file, handle) {
   if (wanted && !docPriv && wanted.key !== sKey && (wanted.name === file.name || wanted.pages === pdf.numPages)) {   // found again under a new name
     const n = savedPage(wanted.key); await moveRec(wanted.key, sKey).catch(console.error); if (n > 1 && n <= pdf.numPages) goToPdfPage(n);
   }
-  markFav(); syncNotes(false); addRecent(sKey, file.name, handle);
+  const to = goAfter; goAfter = null;
+  if (to && (to.k === sKey || to.name === file.name || (wanted && wanted.key === to.k))) goToPdfPage(to.n);
+  markFav(); showNotes(); syncNotes(false); addRecent(sKey, file.name, handle);
 }
 async function openBytes(bytes, name, sKey) {
   showProgress('Opening ' + (name || 'PDF') + '…', 0.1);
@@ -552,9 +554,11 @@ async function moveRec(oldKey, k) {
   await idbDo('readwrite', s => s.delete(RECENT + oldKey));
 }
 let findAgain = null;   // the magazine being looked for after its file was moved
-async function openRecent(rec) {
+const lostKeys = new Set(); let goAfter = null;   // PDFs not found in the folder; the page to show once a PDF is open
+async function openRecent(rec, page) {
+  goAfter = page ? { k: rec.key, name: rec.name, n: page } : null;
   if (pdf && rec.key === storeKey && priv === docPriv) { showLibrary(false); return; }
-  if (rec.lost) { rec.lost = false; chooseFile(rec); return; }
+  if (lostKeys.delete(rec.key)) { chooseFile(rec); return; }
   const ask = { mode: 'read' }; let h = null, may = false;   // the browser asks before an old file is read again
   try {
     if (ldir && (rec.path || !rec.handle)) { may = await mayRead(true); if (may) h = await byPath(rec); }
@@ -565,7 +569,7 @@ async function openRecent(rec) {
     if (!h && ldir && (may || await mayRead(true))) { may = true; h = await searchFolder(rec); }
     if (!h && ldir && !may) { toast('The browser was not allowed to look in your PDF folder'); return; }
     if (!h) {
-      if (may) { rec.lost = true; toast('“' + rec.name + '” is not in your PDF folder. Click it again to find it yourself.'); }
+      if (may) { lostKeys.add(rec.key); toast('“' + rec.name + '” is not in your PDF folder. Click it again to find it yourself.'); }
       else { toast(rec.handle ? '“' + rec.name + '” has been moved or renamed. Please find it again.' : 'Please choose “' + rec.name + '” again'); chooseFile(rec); }
       return;
     }
@@ -662,7 +666,7 @@ async function clearWork() {
   for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV) && k !== NDIR && k !== LDIR) await idbDo('readwrite', s => s.delete(k));
 }
 async function chooseFile(rec) {
-  findAgain = rec && rec.key ? rec : null;
+  findAgain = rec && rec.key ? rec : null; if (!findAgain) goAfter = null;
   if (window.showOpenFilePicker) {   // lets the browser remember where the file is, without copying it
     try { const [h] = await showOpenFilePicker({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }], ...(ldir ? { startIn: ldir } : {}) }); await openFile(await h.getFile(), h); return; }
     catch (e) { if (e.name === 'AbortError') return; }
@@ -679,11 +683,13 @@ const NOTES = 'fbanim:notes', NDIR = 'notes|dir', NFILE = 'LuxFolio notes.txt', 
 // b notes which PDFs were in the file's lists last time, so that "added here" and "removed there" can be told apart. pf is the PDF folder's name.
 let nb = { i: '', c: {}, p: {}, b: {}, pf: '' }, ndir = null, beside = false, nproblem = '', noteAsked = false, nq = Promise.resolve();
 const nid = (k, n) => k + '\n' + n, own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const isPic = s => typeof s === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(s);
+const pageNote = (t, at, im) => isPic(im) ? { t, at, im } : { t, at };   // im is a small picture of the page
 function tidyDocs(d) {   // trust nothing about the shape of what was read
   const out = {};
   for (const [k, v] of Object.entries(d && typeof d === 'object' ? d : {})) {
     const pages = {}; if (!v || typeof v !== 'object' || k === '__proto__') continue;
-    for (const [n, q] of Object.entries(v.pages || {})) if (/^\d+$/.test(n) && q && typeof q === 'object') pages[n] = { t: String(q.t || ''), at: +q.at || 0 };
+    for (const [n, q] of Object.entries(v.pages || {})) if (/^\d+$/.test(n) && q && typeof q === 'object') pages[n] = pageNote(String(q.t || ''), +q.at || 0, q.im);
     if (Object.keys(pages).length) out[k] = { title: String(v.title || ''), pages };
   }
   return out;
@@ -694,7 +700,7 @@ function mergeNotes(docs, p) {
     const at = id.lastIndexOf('\n'), k = id.slice(0, at), n = id.slice(at + 1), was = own(out, k) && out[k].pages[n];
     if (was && was.at > q.at) continue;   // changed more recently on another computer
     if (q.x) { if (was) { delete out[k].pages[n]; if (!Object.keys(out[k].pages).length) delete out[k]; } }
-    else { if (!own(out, k)) out[k] = { title: '', pages: {} }; out[k].title = q.title || out[k].title; out[k].pages[n] = { t: q.t, at: q.at }; }
+    else { if (!own(out, k)) out[k] = { title: '', pages: {} }; out[k].title = q.title || out[k].title; out[k].pages[n] = pageNote(q.t, q.at, q.im || (was && was.im)); }
   }
   return out;
 }
@@ -703,18 +709,20 @@ const docNotes = () => { const d = !shared && !docPriv && storeKey ? allNotes()[
 const countNotes = () => Object.values(allNotes()).reduce((a, d) => a + Object.keys(d.pages).length, 0);
 function keepNotes() {
   try { if (nb.i || Object.keys(nb.p).length) localStorage.setItem(NOTES, JSON.stringify(nb)); else localStorage.removeItem(NOTES); nproblem = nproblem === 'full' ? '' : nproblem; }
-  catch (e) { nproblem = 'full'; }
+  catch (e) {   // short of room: the pictures can be drawn again, the words cannot
+    try { localStorage.setItem(NOTES, JSON.stringify(nb, (key, v) => key === 'im' ? undefined : v)); nproblem = nproblem === 'full' ? '' : nproblem; } catch (x) { nproblem = 'full'; }
+  }
 }
-function setNote(k, n, text, title) {   // text null removes the bookmark
+function setNote(k, n, text, title, im) {   // text null removes the bookmark
   const id = nid(k, n), inFile = own(nb.c, k) && nb.c[k].pages[n];
   if (text == null) { if (inFile) nb.p[id] = { x: 1, at: Date.now() }; else delete nb.p[id]; }
-  else nb.p[id] = { t: text, title, at: Date.now() };
+  else nb.p[id] = { title, ...pageNote(text, Date.now(), im || (((allNotes()[k] || { pages: {} }).pages[n]) || {}).im) };
   keepNotes(); showNotes();
 }
 function moveNotes(a, b) {
   const d = allNotes()[a]; if (!d) return;
   const there = allNotes()[b];
-  for (const [n, q] of Object.entries(d.pages)) { if (!there || !there.pages[n]) setNote(b, n, q.t, d.title); setNote(a, n, null); }
+  for (const [n, q] of Object.entries(d.pages)) { if (!there || !there.pages[n]) setNote(b, n, q.t, d.title, q.im); setNote(a, n, null); }
   syncNotes(false);
 }
 // ---------- favourites and recents in the same file ----------
@@ -864,7 +872,7 @@ async function linkNotes() {
   await nq;
   try {   // moving to a folder that already has a different notes file: put the two together
     let got = null; try { got = readFileText(await (await (await dir.getFileHandle(NFILE)).getFile()).text()); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
-    if (got && got.i !== nb.i) { for (const [k, d] of Object.entries(nb.c)) for (const [n, q] of Object.entries(d.pages)) if (!nb.p[nid(k, n)]) nb.p[nid(k, n)] = { t: q.t, title: d.title, at: q.at }; for (const id of Object.keys(nb.p)) if (nb.p[id].x) delete nb.p[id]; nb.c = {}; nb.b = {}; }
+    if (got && got.i !== nb.i) { for (const [k, d] of Object.entries(nb.c)) for (const [n, q] of Object.entries(d.pages)) if (!nb.p[nid(k, n)]) nb.p[nid(k, n)] = { title: d.title, ...q }; for (const id of Object.keys(nb.p)) if (nb.p[id].x) delete nb.p[id]; nb.c = {}; nb.b = {}; }
   } catch (e) { console.error(e); nproblem = 'unreadable'; showNotes(); toast('There is a “' + NFILE + '” in that folder that LuxFolio cannot read, so nothing was changed'); return; }
   ndir = dir; nproblem = ''; beside = false;
   try { await idbDo('readwrite', s => s.put(dir, NDIR)); } catch (e) { console.error(e); }
@@ -899,7 +907,28 @@ function whereNotes() {
 }
 const hereFolder = () => { try { return location.protocol === 'file:' ? decodeURIComponent(location.pathname).replace(/\/[^/]*$/, '').replace(/^\/([A-Za-z]:)/, '$1').replace(/\//g, /^\/[A-Za-z]:/.test(location.pathname) ? '\\' : '/') : ''; } catch (e) { return ''; } };
 function headingFor(n) { let best = ''; for (const b of $('tocList').querySelectorAll('button[data-n]')) if (+b.dataset.n <= n) best = b.querySelector('.tt').textContent; return best; }
-function showNotes() { drawRibbons(); markNotes(); if (side === 'notes') listNotes(); if (!$('note').hidden) sayNote(); }
+// Draw the missing page pictures for the notes in the open PDF, one at a time.
+let picBusy = false; const picFailed = new Set();
+async function drawPics() {
+  if (picBusy || shared || docPriv || !pdf) return;
+  picBusy = true; let drew = false;
+  try {
+    for (;;) {
+      const k = storeKey, doc = pdf, pages = docNotes(), n = Object.keys(pages).find(x => !pages[x].im && +x <= doc.numPages && !picFailed.has(nid(k, x)));
+      if (!n) break;
+      let im = '';
+      try {
+        const page = await doc.getPage(+n), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(168 / v1.width, 260 / v1.height) }), c = document.createElement('canvas');
+        c.width = Math.round(vp.width); c.height = Math.round(vp.height); await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; im = c.toDataURL('image/jpeg', .72);
+      } catch (e) {}
+      if (k !== storeKey || docPriv) continue;   // another PDF was opened meanwhile
+      const q = docNotes()[n]; if (!isPic(im)) { picFailed.add(nid(k, n)); continue; }
+      if (q && !q.im) { nb.p[nid(k, n)] = { title: docTitle, t: q.t, at: q.at, im }; drew = true; keepNotes(); if (side === 'notes') listNotes(); }
+    }
+  } finally { picBusy = false; }
+  if (drew) syncNotes(false);
+}
+function showNotes() { drawPics(); drawRibbons(); markNotes(); if (side === 'notes') listNotes(); if (!$('note').hidden) sayNote(); }
 function drawRibbons() {
   const pages = docNotes();
   for (const P of book) {
@@ -917,28 +946,50 @@ const pagesShown = () => visibleIdx().map(i => book[i] && book[i].n).filter(Bool
 function markNotes() {
   const pages = docNotes(), vis = pagesShown(), on = vis.some(n => pages[n]);
   $('markBtn').classList.toggle('on', on); $('markBtn').setAttribute('aria-pressed', on); $('markBtn').title = (on ? 'Open the note on this page' : 'Bookmark this page') + ' (B)'; $('markBtn').setAttribute('aria-label', on ? 'Open the note on this page' : 'Bookmark this page');
-  let cur = null; for (const r of $('notesList').querySelectorAll('.nrow')) { const c = vis.includes(+r.dataset.n); r.classList.toggle('cur', c); if (c && !cur) cur = r; }
+  let cur = null; for (const r of $('notesList').querySelectorAll('.nrow')) { const c = r.dataset.k === storeKey && vis.includes(+r.dataset.n); r.classList.toggle('cur', c); if (c && !cur) cur = r; }
   if (side === 'notes') scrollToRow($('notesList'), cur);
   if (!$('note').hidden && noteFor && !vis.some(n => n === noteFor.n || (noteFor.pick || []).includes(n))) closeNote();
 }
+let notesAll = false;   // which tab of the notes list is showing
 function listNotes() {
-  const pages = docNotes(), box = $('notesList'), ns = Object.keys(pages).sort((a, b) => a - b), top = box.scrollTop; box.innerHTML = '';
-  if (!ns.length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = 'Nothing marked yet. Click the ribbon in the toolbar, or press B, to bookmark a page and add a note.'; box.appendChild(d); }
-  for (const n of ns) {
-    const r = document.createElement('div'), go = document.createElement('button'), ed = document.createElement('button'), hd = document.createElement('span'), pg = document.createElement('b'), tx = document.createElement('span');
-    r.className = 'nrow'; r.dataset.n = n; go.className = 'go'; ed.className = 'ed'; hd.className = 'hd'; tx.className = 'tx';
-    pg.textContent = 'Page ' + n; hd.append(pg, ' ' + headingFor(+n)); tx.textContent = pages[n].t || 'No note'; tx.classList.toggle('no', !pages[n].t);
-    go.append(hd, tx); go.onclick = () => goToPdfPage(+n);
-    ed.textContent = '✎'; ed.title = 'Edit this note'; ed.setAttribute('aria-label', 'Edit the note on page ' + n);
-    ed.onclick = () => { const there = pagesShown().includes(+n); goToPdfPage(+n); setTimeout(() => openNote(+n), there ? 0 : 1050); };
-    r.append(go, ed); box.appendChild(r);
+  const all = allNotes(), box = $('notesList'), top = box.scrollTop; box.innerHTML = '';
+  for (const [id, on] of [['ntThis', !notesAll], ['ntAll', notesAll]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
+  const newest = d => Math.max(...Object.values(d.pages).map(q => q.at)), here = docNotes();
+  const docs = notesAll ? Object.entries(all).sort((a, b) => newest(b[1]) - newest(a[1])) : Object.keys(here).length ? [[storeKey, all[storeKey]]] : [];
+  $('ntAll').textContent = 'All notes' + (countNotes() ? ' (' + countNotes() + ')' : '');
+  if (!docs.length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = (notesAll ? 'No notes yet.' : 'Nothing marked in this PDF yet.') + ' Click the ribbon in the toolbar, or press B, to bookmark a page and add a note.'; box.appendChild(d); }
+  for (const [k, d] of docs) {
+    if (notesAll) { const h = document.createElement('h5'); h.textContent = d.title || nameOf(k); h.title = nameOf(k); box.appendChild(h); }
+    for (const n of Object.keys(d.pages).sort((a, b) => a - b)) box.appendChild(noteRow(k, d, +n));
   }
   box.scrollTop = top;
-  const [say, btn] = whereNotes(), here = hereFolder();
+  const [say, btn] = whereNotes(), dir = hereFolder();
   $('notesWhere').textContent = say; $('notesDir').textContent = btn; $('notesDir').hidden = !btn;
-  if (btn && !ndir && here) { const t = document.createElement('div'); t.style.marginTop = '6px'; t.textContent = 'Best folder to choose: ' + here; $('notesWhere').append(t); }
-  $('notesSave').hidden = !ns.length; markNotes();
+  if (btn && !ndir && dir) { const t = document.createElement('div'); t.style.marginTop = '6px'; t.textContent = 'Best folder to choose: ' + dir; $('notesWhere').append(t); }
+  $('notesSave').hidden = !docs.length; $('notesSave').textContent = notesAll ? 'Save all notes as a text file' : 'Save these notes as a text file'; markNotes();
 }
+const nameOf = k => k.slice('fbanim:'.length, k.lastIndexOf(':'));
+function noteRow(k, d, n) {
+  const q = d.pages[n], mine = k === storeKey, el = (t, c) => { const e = document.createElement(t); e.className = c; return e; };
+  const r = el('div', 'nrow'), go = el('button', 'go'), th = el('span', 'th'), co = el('span', 'co'), hd = el('span', 'hd'), pg = document.createElement('b'), tx = el('span', 'tx');
+  r.dataset.n = n; r.dataset.k = k;
+  if (q.im) { const im = new Image(); im.alt = ''; im.src = q.im; th.appendChild(im); }
+  pg.textContent = 'Page ' + n; hd.append(pg, mine ? ' ' + headingFor(n) : ''); tx.textContent = q.t || 'No note'; tx.classList.toggle('no', !q.t);
+  co.append(hd, tx); go.append(th, co); r.append(go);
+  go.onclick = () => mine ? goToPdfPage(n) : openNoteDoc(k, d, n); if (!mine) go.title = 'Open this PDF at page ' + n;
+  if (mine) {
+    const ed = el('button', 'ed'); ed.textContent = '✎'; ed.title = 'Edit this note'; ed.setAttribute('aria-label', 'Edit the note on page ' + n);
+    ed.onclick = () => { const there = pagesShown().includes(n); goToPdfPage(n); setTimeout(() => openNote(n), there ? 0 : 1050); }; r.append(ed);
+  }
+  return r;
+}
+// A note in another PDF: open that PDF the way the opening screen would, then go to the page.
+async function openNoteDoc(k, d, n) {
+  let rec = null;
+  try { rec = await idbDo('readonly', s => s.get(RECENT + k)) || await idbDo('readonly', s => s.get(FAV + k)); } catch (e) {}
+  openRecent(rec || { key: k, name: nameOf(k), title: d.title, pages: 0, path: '', handle: null }, n);
+}
+for (const [id, v] of [['ntThis', false], ['ntAll', true]]) $(id).onclick = () => { notesAll = v; $('notesList').scrollTop = 0; listNotes(); };
 let noteFor = null, noteT = 0;   // {k, n} being written, {pick: [pages]} while choosing, {n, gone} just removed
 function openNote(n) {
   if (shared || docPriv || !flip) return;
@@ -990,7 +1041,7 @@ $('noteDone').onclick = () => closeNote(true);
 $('noteDel').onclick = () => { const f = noteFor, t = $('noteText').value.trim(); clearTimeout(noteT); noteFor = { ...f, gone: t }; setNote(f.k, f.n, null); syncNotes(!noteAsked); paintNote(); $('noteUndo').focus(); };
 $('noteUndo').onclick = () => { const f = noteFor; setNote(f.k, f.n, f.gone, f.title); syncNotes(false); noteFor = null; openNote(f.n); };
 $('notesDir').onclick = linkNotes;
-$('notesSave').onclick = () => { const d = allNotes()[storeKey]; if (d) download(new Blob(['\ufeff' + notesText({ d }).replace(/\n/g, '\r\n')], { type: 'text/plain' }), safeName(docTitle) + ' notes.txt'); };
+$('notesSave').onclick = () => { const all = allNotes(), d = all[storeKey]; if (notesAll || d) download(new Blob(['\ufeff' + notesText(notesAll ? all : { d }).replace(/\n/g, '\r\n')], { type: 'text/plain' }), (notesAll ? 'All LuxFolio' : safeName(docTitle)) + ' notes.txt'); };
 window.addEventListener('pagehide', flushNote);
 document.addEventListener('visibilitychange', () => { if (document.hidden && listsWait && !shared) syncNotes(false); });
 // ---------- private reading ----------
