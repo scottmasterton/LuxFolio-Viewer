@@ -23,6 +23,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 - Auto-play and page-turn sound
 - Pictures that slide into place, and pictures you can swap for a video or slideshow
 - Recent magazines and favourites, reopened at the page you left
+- A library of everything in your PDF folder, by subfolder, with search by name
 - Page bookmarks and notes with a picture of each page, for this PDF or all of them, kept in the browser or in a file you can back up
 - Light and dark themes
 - A built-in guide, shown over whatever you are reading. Settings can point the Guide button at another PDF
@@ -54,8 +55,8 @@ A shareable copy contains the PDF, its animations and any videos or slideshow pi
 
 In **Settings > Folders**:
 
-- **Keep my lists and notes safe**: choose the folder that has `LuxFolio Viewer.html` in it. LuxFolio writes `LuxFolio notes.txt` there, holding your favourites, recents, bookmarks and notes. If the browser is cleared, they come back when LuxFolio is next opened; choose the folder again to carry on saving to the file.
-- **Your PDF folder**: choose the main folder you keep PDFs in. LuxFolio only reads it. PDFs are found again wherever they are moved inside it.
+- **Keep my lists and notes safe**: choose the folder that has `LuxFolio Viewer.html` in it. LuxFolio writes `LuxFolio notes.txt` there, holding your favourites, recents, bookmarks, notes and the names of hidden folders. If the browser is cleared, they come back when LuxFolio is next opened; choose the folder again to carry on saving to the file.
+- **Your PDF folder**: choose the main folder you keep PDFs in. LuxFolio only reads it. PDFs are found again wherever they are moved inside it, and the Library tab shows them all. Right-click a folder there to hide it; hidden folders are listed in Settings.
 
 The file lists names, covers and notes in a form anyone using the computer can read, and `.gitignore` keeps it out of this project. Animations, videos and slideshows are not in it. **Clear saved details** removes what you clear from the file as well.
 

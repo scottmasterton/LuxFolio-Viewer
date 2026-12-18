@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0 – 18 December 2026
+
+- Library: a third tab showing every PDF in your PDF folder, sorted into your own subfolders, with search by name, stars, and a New tag on recent additions
+- Folders can be hidden from the Library, and shown again from Settings
+- The opening screen always starts on Recent
+
 ## 1.5.0 – 18 December 2026
 
 - Light theme in a neutral grey, switched with the sun or moon at the top right (L)

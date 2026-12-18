@@ -278,6 +278,31 @@
   .rcard:hover .rm, .rcard .rm:focus-visible { opacity: 1; }
   #drop { overflow-y: auto; justify-content: safe center; padding: 14px 10px; }
   body.loaded.library #drop { display: flex; background: var(--lib); z-index: 40; inset: 8px 14px; }
+  #drop.lib { flex-flow: row wrap; align-content: flex-start; justify-content: center; align-items: center; gap: 6px 18px !important; text-align: left; }
+  #drop.lib > .brand .tagline, #drop.lib > .bindPick, #drop.lib > .pickline, #drop.lib > .hint { display: none; }
+  #drop.lib > svg { width: 46px !important; height: 41px !important; } #drop.lib h1 svg { width: 190px !important; }
+  #drop.lib #privRow { margin-top: 0; padding: 6px 12px; } #drop.lib #privRow small { display: none; }
+  #drop.lib #recents { flex: 0 0 100%; max-width: 100%; margin: 12px 0 20px; align-items: stretch; } #drop.lib #recents .rh { margin-bottom: 4px; } #drop.lib #fixBar { align-self: center; }
+  #drop.lib #recentList { display: none; }
+  #libFind { font: inherit; font-size: 14px; width: min(290px, 70vw); height: 40px; margin-left: 12px; padding: 0 14px; color: var(--ink); background: var(--bar); border: 1px solid var(--edge); border-radius: 10px; } #recents .rh #libFind { width: min(290px, 70vw); cursor: text; }
+  #libFind:focus { outline: 2px solid var(--accent); outline-offset: -1px; } #libFind::placeholder { color: var(--muted); }
+  #libPane { display: flex; gap: 26px; align-items: flex-start; width: min(100%, 2400px); margin: 0 auto; padding: 0 12px; }
+  #libTree { flex: none; width: 262px; max-height: calc(100vh - 190px); overflow-y: auto; position: sticky; top: 0; background: var(--bar); border-radius: 14px; padding: 10px; scrollbar-width: thin; scrollbar-color: var(--sb) transparent; }
+  :root.light #libTree { box-shadow: 0 1px 3px rgba(0,0,0,.10); }
+  .lrow { position: relative; display: flex; } .lrow > .f { flex: 1; min-width: 0; min-height: 40px; gap: 10px; padding-right: 10px; text-align: left; } .lrow > .f svg { flex: none; } .lrow > .f.on { background: var(--accent); color: var(--on); font-weight: 600; }
+  .lrow .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .lrow .c { font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .lrow .m { position: absolute; right: 4px; top: 4px; height: 32px; padding: 0 9px; background: var(--pop); opacity: 0; } .lrow .m:hover:not(:disabled) { background: var(--pop); color: var(--acct); } .lrow:hover .m, .lrow .m:focus-visible { opacity: 1; }
+  #libMain { flex: 1; min-width: 0; } #libHead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 40px; margin-bottom: 10px; } #libName { font-size: 19px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; } #libCount { font-size: 14px; color: var(--muted); }
+  #recents #libSortL { margin-left: auto; font-size: 14px; color: var(--muted); } #libSort { margin-left: 4px; }
+  #libGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--lcover, 220px) * .78 + 16px), 100%), 1fr)); gap: 12px 8px; justify-items: center; --cover: var(--lcover, 220px); }
+  #libGrid .none { grid-column: 1 / -1; padding: 50px 20px; max-width: 460px; text-align: center; font-size: 15px; line-height: 1.55; color: var(--muted); } #libGrid .none button { margin-top: 14px; }
+  #libGrid .rcard .go { text-align: center; } #libGrid .rcard mark { background: rgba(217,163,91,.45); color: inherit; border-radius: 2px; }
+  .rcard .blank { height: 100%; aspect-ratio: 3 / 4; display: flex; align-items: center; justify-content: center; padding: 10px; border-radius: 3px; background: var(--soft); color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .rcard .new { position: absolute; left: 4px; top: 4px; padding: 3px 9px; font-size: 12.5px; font-weight: 700; border-radius: 5px; background: var(--accent); color: var(--on); pointer-events: none; }
+  #libHide { position: fixed; z-index: 60; width: 320px; max-width: calc(100vw - 20px); text-align: left; font-size: 14px; line-height: 1.5; background: var(--pop); color: var(--ink); border: 1px solid var(--popedge); border-radius: 12px; padding: 16px; box-shadow: 0 14px 44px rgba(0,0,0,.45); }
+  #libHide b { font-size: 16px; overflow-wrap: anywhere; } #libHide p { margin: 8px 0 14px; color: var(--muted); } #libHide .end { display: flex; justify-content: flex-end; gap: 8px; }
+  #hidBox { margin-top: 10px; font-size: 13px; } #hidBox summary { cursor: pointer; color: var(--muted); padding: 4px 0; } .hidrow { display: flex; align-items: center; gap: 10px; padding: 3px 0; } .hidrow span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .hidrow button { background: var(--soft); font-size: 13px; padding: 6px 10px; }
+  @media (max-width: 820px) { #libPane { flex-direction: column; } #libTree { width: 100%; position: static; max-height: 230px; } #libMain { width: 100%; } }
   #libClose { position: absolute; right: 12px; top: 12px; } body:not(.loaded) #libClose { display: none; }
   #clearDlg { background: var(--pop); color: var(--ink); border: 1px solid var(--popedge); border-radius: 16px; padding: 22px 26px; max-width: 480px; font-size: 14px; line-height: 1.5; }
   #clearDlg::backdrop { background: rgba(0,0,0,.6); }
