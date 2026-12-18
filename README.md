@@ -24,6 +24,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 - Pictures that slide into place, and pictures you can swap for a video or slideshow
 - Recent magazines and favourites, reopened at the page you left
 - A library of everything in up to three PDF folders, by subfolder, with search by name
+- PDFs saved as two-page spreads can be shown as single pages
 - Page bookmarks and notes with a picture of each page, for this PDF or all of them, kept in the browser or in a file you can back up
 - Light and dark themes
 - A built-in guide, shown over whatever you are reading. Settings can point the Guide button at another PDF

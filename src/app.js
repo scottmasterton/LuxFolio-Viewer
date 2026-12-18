@@ -48,7 +48,7 @@ function idb() {
 }
 async function idbDo(mode, fn) { const db = await idb(); return new Promise((res, rej) => {
   const tx = db.transaction('v', mode), q = fn(tx.objectStore('v')); tx.oncomplete = () => res(q && q.result); tx.onerror = () => rej(tx.error); }); }
-const vkey = k => storeKey + '|' + k;
+const vkey = k => storeKey + splitKey(split) + '|' + k;
 async function videoURL(k) {
   if (vidURLs.has(k)) return vidURLs.get(k);
   if (shared) return null;
@@ -166,8 +166,8 @@ function softenCovers() {
     cur.getElement().style.clipPath = 'polygon(evenodd, ' + pts.map(q => q[0] + 'px ' + q[1] + 'px').join(', ') + ')';
   };
 }
-function save() { if (shared || docPriv || !storeKey) return; try { localStorage.setItem(storeKey, JSON.stringify(settings)); } catch (e) {} }
-function load() { try { const s = localStorage.getItem(storeKey); if (s) return Object.assign(defaults(), JSON.parse(s)); } catch (e) {} return defaults(); }
+function save() { if (shared || docPriv || !storeKey) return; try { localStorage.setItem(storeKey + splitKey(split), JSON.stringify(settings)); } catch (e) {} }
+function load() { try { const s = localStorage.getItem(storeKey + splitKey(split)); if (s) return Object.assign(defaults(), JSON.parse(s)); } catch (e) {} return defaults(); }
 
 // ---------- open ----------
 async function openFile(file, handle) {
@@ -177,15 +177,31 @@ async function openFile(file, handle) {
   forgetVideoURLs();
   const sKey = 'fbanim:' + file.name + ':' + file.size;
   const wanted = findAgain; findAgain = null; docHandle = handle || null; closeNote();
-  if (!await openBytes(bytes, file.name, sKey)) return;
-  if (wanted && !docPriv && wanted.key !== sKey && (wanted.name === file.name || wanted.pages === pdf.numPages)) {   // found again under a new name
-    const n = savedPage(wanted.key); await moveRec(wanted.key, sKey).catch(console.error); if (n > 1 && n <= pdf.numPages) goToPdfPage(n);
+  const before = wanted && wanted.key !== sKey && wanted.name === file.name ? splits[wanted.key] : null;
+  if (!await openBytes(bytes, file.name, sKey, before ? before.m : 0)) return;
+  const raw = pdf.raw || pdf;
+  if (wanted && !docPriv && wanted.key !== sKey && (wanted.name === file.name || wanted.pages === pdf.numPages || wanted.pages === raw.numPages)) {   // found again under a new name
+    const old = !splits[wanted.key] && split; let n = savedPage(wanted.key); await moveRec(wanted.key, sKey).catch(console.error); if (old) { n = samePage(n, raw, pdf); renumber(sKey, raw, pdf); } if (n > 1 && n <= pdf.numPages) goToPdfPage(n);
   }
   const to = goAfter; goAfter = null;
-  if (to && (to.k === sKey || to.name === file.name || (wanted && wanted.key === to.k))) goToPdfPage(to.n);
+  if (to && (to.k === sKey || to.name === file.name || (wanted && wanted.key === to.k))) goToPdfPage(moved ? moved(to.n) : to.n);
   markFav(); showNotes(); syncNotes(false); addRecent(sKey, file.name, handle);
 }
-async function openBytes(bytes, name, sKey) {
+let moved = null;   // set while a PDF is opened if its spreads have just been split for the first time
+// How to show the PDF being opened: as it was last time, or split if its sheets are plainly spreads.
+async function chooseSplit(sKey, given) {
+  split = 0; wide = false; moved = null; const raw = pdf, known = sKey && splits[sKey];
+  try {
+    if (shared && !cover) split = given || 0;
+    else {
+      const look = await lookForSpreads(raw); wide = look.wide; split = known ? known.m : given || 0;
+      if (!known && !given && look.sure && !(sKey && Object.keys(load().pics).length)) split = 1;   // animations already set up here stay as they are
+    }
+    if (split) pdf = await splitDoc(raw, split);
+    if (split && !known && !given) { moved = n => samePage(n, raw, pdf); if (sKey && !docPriv) renumber(sKey, raw, pdf); }
+  } catch (e) { console.error(e); split = 0; pdf = raw; }
+}
+async function openBytes(bytes, name, sKey, given) {
   showProgress('Opening ' + (name || 'PDF') + '…', 0.1);
   try {
     pdfBytes = bytes; fileName = name || 'document.pdf';
@@ -199,22 +215,124 @@ async function openBytes(bytes, name, sKey) {
   if (docPriv) { if (editMode) toggleEdit(true); if (side === 'notes') showSide('', false); }
   $('title').textContent = docTitle; setTitle(docPriv ? 'LuxFolio Viewer' : docTitle + ' – LuxFolio Viewer');   // the browser's own history keeps page titles
   showProgress('Preparing pages…', 0.7);
-  if (sKey) { storeKey = sKey; settings = load(); }
-  $('animOn').checked = settings.enabled;
-  const p1 = await pdf.getPage(1); const v = p1.getViewport({ scale: 1 }); pageAspect = v.width / v.height;
+  if (sKey) storeKey = sKey;
+  await chooseSplit(sKey, given); if (sKey) settings = load();
   selected = null; syncPanel(); showZoom(false); setAuto(false); resetFind(); showLibrary(false);
   histPaused = false;
   hideProgress();
   document.body.classList.add('loaded');
-  $('docMeta').textContent = '· ' + pdf.numPages + ' pages';
-  const N = pdf.numPages, at = sKey ? Math.min(savedPage(sKey), N) : 1;
-  buildBook(at <= 1 ? 0 : at === N && N > 2 && N % 2 === 1 && $('backCover').checked ? N : at - 1);
+  const at = sKey ? Math.min(savedPage(sKey), pdf.numPages) : 1;
+  await layOut(at); if (sKey) keepSplit(); saySplit();
   if (at > 1) toast('Picked up at page ' + at + '. Press Home for the cover.');
-  buildToc();
+  else if (split && moved) toast('The two-page spreads in this PDF are shown as single pages. You can change that in Settings.');
   return true;
 }
 
+// ---------- two-page spreads, split into single pages ----------
+// Some PDFs hold two facing pages on one wide sheet. Splitting wraps the PDF so that each half answers as a page of its own;
+// everything else simply sees a PDF with more pages. The file is never changed. 0 is as it is, 1 split, and 2 split with the
+// first sheet a cover wrapped round: its right half is the front and its left half goes to the very end.
+let split = 0, wide = false;
+const SPL = 'fbanim:splits', splitKey = m => m ? ':s' + m : '';   // animations are kept apart for each way of showing a PDF
+const tidySplits = d => { const out = {}; for (const [k, q] of Object.entries(d && typeof d === 'object' ? d : {})) if (/^fbanim:[^]+:\d+$/.test(k) && q && [0, 1, 2].includes(q.m)) out[k] = { m: q.m, at: +q.at || 0 }; return out; };
+let splits = (() => { try { return shared ? {} : tidySplits(JSON.parse(localStorage.getItem(SPL))); } catch (e) { return {}; } })();   // how each PDF's pages are numbered, so bookmarks and places keep their meaning
+function writeSplits() { try { if (Object.keys(splits).length) localStorage.setItem(SPL, JSON.stringify(splits)); else localStorage.removeItem(SPL); } catch (e) {} }
+const hasNotes = k => !!allNotes()[k];
+function keepSplit() {
+  const k = storeKey, was = splits[k]; if (shared || docPriv || !k || (was ? was.m === split : !split)) return;
+  if (!remember && !favKeys.has(k) && !hasNotes(k)) return;
+  splits[k] = { m: split, at: Date.now() }; writeSplits(); listsChanged();
+}
+// Once nothing else is remembered about a PDF, how it was split is forgotten too.
+function dropSplits(keys, live) { let n = 0; for (const k of keys) if (splits[k] && !live.has(k) && !hasNotes(k)) { delete splits[k]; n++; } if (n) writeSplits(); }
+async function liveKeys() { const out = new Set(); for (const pre of [RECENT, FAV]) for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(pre)))) out.add(String(k).slice(pre.length)); return out; }
+function takeSplits(sp, has) { let n = 0; for (const [k, q] of Object.entries(sp)) if (has(k) && q.at > ((splits[k] || {}).at || 0)) { splits[k] = q; n++; } if (n) writeSplits(); }
+const pageSize = async (doc, n) => { const v = (await doc.getPage(n)).getViewport({ scale: 1 }); return { w: v.width, h: v.height }; };
+// A single front page with sheets behind it exactly twice as wide and just as tall can only be spreads. Anything less certain is left alone.
+async function lookForSpreads(doc) {
+  const N = doc.numPages, pick = [...new Set([1, 2, 3, 4, 5, ...[.25, .4, .5, .6, .75].map(f => Math.round(N * f)), N - 1, N])].filter(n => n >= 1 && n <= N), sz = [];
+  for (const n of pick) sz.push(await pageSize(doc, n));
+  const a = sz[0], rest = sz.slice(1), dbl = rest.filter(q => Math.abs(q.h / a.h - 1) < .04 && Math.abs(q.w / a.w - 2) < .1).length, one = rest.filter(q => Math.abs(q.h / a.h - 1) < .04 && Math.abs(q.w / a.w - 1) < .05).length;
+  return { wide: sz.some(q => q.w > q.h * 1.1), sure: dbl > 0 && dbl + one === rest.length && dbl >= rest.length / 2 };
+}
+function halfPage(page, right) {
+  const v = page.getViewport({ scale: 1 }), [x0, y0, x1, y1] = v.viewBox, up = v.rotation % 180 !== 0, hi = right === (v.rotation < 180), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;   // a turned page is cut along its other side
+  const box = up ? [x0, hi ? my : y0, x1, hi ? y1 : my] : [hi ? mx : x0, y0, hi ? x1 : mx, y1], lo = up ? box[1] : box[0], top = up ? box[3] : box[2];
+  const own = {
+    half: right ? 'r' : 'l',
+    getViewport: (o = {}) => { const q = page.getViewport(o); return new q.constructor({ viewBox: box, scale: o.scale, rotation: q.rotation, offsetX: o.offsetX || 0, offsetY: o.offsetY || 0, dontFlip: o.dontFlip || false }); },
+    getTextContent: async o => {   // a line belongs to the half its middle is in
+      const tc = await page.getTextContent(o);
+      return { ...tc, items: tc.items.filter(it => { if (!it.transform) return false; const t = it.transform, l = Math.hypot(t[0], t[1]) || 1, at = up ? t[5] + t[1] / l * it.width / 2 : t[4] + t[0] / l * it.width / 2; return at >= lo && at < top; }) };
+    },
+    getAnnotations: async o => (await page.getAnnotations(o)).filter(a => { if (!a.rect) return false; const i = up ? 1 : 0, p = Math.min(a.rect[i], a.rect[i + 2]), q = Math.max(a.rect[i], a.rect[i + 2]); return Math.min(q, top) - Math.max(p, lo) > (q - p) * .2; })
+  };
+  return new Proxy(page, { get: (t, k) => k in own ? own[k] : typeof t[k] === 'function' ? t[k].bind(t) : t[k] });
+}
+async function splitDoc(raw, m) {
+  const N = raw.numPages, sz = await Promise.all(Array.from({ length: N }, (_, i) => pageSize(raw, i + 1)));
+  const tall = sz.filter(q => q.w > q.h).map(q => q.w / q.h).sort((a, b) => a - b), mid = tall[tall.length >> 1] || 9;
+  const isPair = q => q.w > q.h && q.w / q.h > mid * .72 && q.w / q.h < mid * 1.4, map = [], wrap = m === 2 && isPair(sz[0]);
+  if (wrap) map.push({ o: 1, r: true });
+  for (let o = wrap ? 2 : 1; o <= N; o++) if (isPair(sz[o - 1])) map.push({ o, r: false }, { o, r: true }); else map.push({ o, r: null });
+  if (wrap) map.push({ o: 1, r: false });
+  const first = o => map.findIndex(q => q.o === o) + 1;
+  const own = {
+    raw, map, numPages: map.length,
+    getPage: async n => { const q = map[n - 1]; if (!q) throw new Error('no such page'); const p = await raw.getPage(q.o); return q.r === null ? p : halfPage(p, q.r); },
+    // Where a link into the PDF lands: the half it points at, if it says
+    place: async (i, dest) => {
+      const o = i + 1, both = map.findIndex(q => q.o === o && q.r === true) + 1, kind = dest && dest[1] && dest[1].name, x = kind === 'XYZ' || kind === 'FitR' ? dest[2] : kind === 'FitV' || kind === 'FitBV' ? dest[2] : null;
+      if (both && typeof x === 'number') { const p = await raw.getPage(o), v = p.getViewport({ scale: 1 }); if (v.convertToViewportPoint(x, typeof dest[3] === 'number' ? dest[3] : 0)[0] >= v.width / 2 - 1) return both; return map.findIndex(q => q.o === o && q.r === false) + 1; }
+      return first(o);
+    }
+  };
+  return new Proxy(raw, { get: (t, k) => k in own ? own[k] : typeof t[k] === 'function' ? t[k].bind(t) : t[k] });
+}
+// Page n in one numbering, found in another. A sheet that is being split counts as the first of its halves.
+function samePage(n, from, to) {
+  const q = from.map ? from.map[n - 1] : { o: n, r: null }; if (!q) return Math.min(n, to.numPages);
+  if (!to.map) return q.o;
+  return to.map.findIndex(x => x.o === q.o && x.r === q.r) + 1 || to.map.findIndex(x => x.o === q.o) + 1;
+}
+// Carry the place reached, bookmarks and notes over to the new page numbers.
+function renumber(k, from, to) {
+  const p = positions(); if (p[k]) { p[k] = { n: samePage(p[k].n, from, to), t: Date.now() }; writePositions(p); }
+  const d = allNotes()[k]; if (!d) return; const out = {}; let same = true;
+  for (const n of Object.keys(d.pages).sort((a, b) => a - b)) { const m = samePage(+n, from, to); if (m !== +n) same = false; out[m] = out[m] ? [out[m], d.pages[n].t].filter(Boolean).join('\n') : d.pages[n].t; }
+  if (same) return;
+  for (const n of Object.keys(d.pages)) setNote(k, n, null);
+  for (const n of Object.keys(out)) setNote(k, n, out[n], d.title);
+}
+function saySplit() {
+  $('splitRow').hidden = !wide || shared; $('splitSel').value = split;
+  $('splitSay').textContent = split ? 'Each wide sheet is shown as two pages. Your PDF is not changed.' : 'Some pages in this PDF are wider than they are tall.';
+}
+async function setSplit(m) {
+  if (!pdf || shared || m === split) return;
+  const doc = pdf, raw = doc.raw || doc, at = +$('pageInput').value || 1, had = Object.keys(settings.pics).length;
+  let to = raw; try { if (m) to = await splitDoc(raw, m); } catch (e) { console.error(e); toast('Those pages could not be split'); saySplit(); return; }
+  if (doc !== pdf) return;
+  closeNote(); setAuto(false); showZoom(false); if (editMode) toggleEdit(true); selected = null; resetFind(); forgetVideoURLs();
+  const n = samePage(at, doc, to); if (!docPriv) renumber(storeKey, doc, to);
+  split = m; pdf = to; settings = load(); await layOut(n); syncPanel(); keepSplit(); saySplit(); showNotes(); if (!docPriv) { listsChanged(); syncNotes(false); addRecent(storeKey, fileName, docHandle); }
+  toast((m ? 'Split into single pages' : 'Showing the spreads as they are') + (had ? '. The animations you set up are kept for when you switch back.' : ''));
+}
+// Work out the page shape, then build the book open at page n.
+async function layOut(n) {
+  const v = (await pdf.getPage(1)).getViewport({ scale: 1 }); pageAspect = v.width / v.height;
+  $('animOn').checked = settings.enabled; $('docMeta').textContent = '· ' + pdf.numPages + ' pages';
+  buildBook(n <= 1 ? 0 : Math.max(0, bookList().indexOf(n))); buildToc();
+}
+
 // ---------- book ----------
+// The pages in order, with blanks where they are needed: a spread's halves must face each other, and a back cover must sit alone.
+function bookList() {
+  const N = pdf.numPages, map = pdf.map, list = [];
+  for (let n = 1; n <= N; n++) { if (map && map[n - 1].r === false && list.length % 2 === 0 && n < N) list.push(null); list.push(n); }
+  if ($('backCover').checked && list.length > 2 && list.length % 2 === 1 && !(map && map[N - 1].r)) list.splice(list.length - 1, 0, null);
+  return list;
+}
 function buildBook(startIdx) {
   if (!pdf) return;
   renderGen++;
@@ -222,9 +340,7 @@ function buildBook(startIdx) {
   try { if (flip) flip.destroy(); } catch (e) {}
   flip = null;
   const wrap = $('bookWrap'); wrap.innerHTML = '';
-  const N = pdf.numPages, list = [];
-  for (let n = 1; n <= N; n++) list.push(n);
-  if ($('backCover').checked && N > 2 && N % 2 === 1) list.splice(N - 1, 0, null);
+  const list = bookList();
   const st = $('stage'), availW = st.clientWidth - 90, availH = st.clientHeight - 24;
   pageW = Math.floor(Math.min(availW / 2, availH * pageAspect)); pageH = Math.floor(pageW / pageAspect);
   const el = document.createElement('div'); wrap.appendChild(el);
@@ -492,6 +608,7 @@ async function setFav(rec, on) {
     favKeys.delete(rec.key); rec.page = savedPage(rec.key); await idbDo('readwrite', s => s.delete(FAV + rec.key));
     if (!await idbDo('readonly', s => s.get(RECENT + rec.key))) forgetPage(rec.key);   // nothing else is remembering it
   }
+  if (on && rec.key === storeKey) keepSplit(); if (!on) dropSplits([rec.key], await liveKeys());
   markFav(); listsChanged(); syncNotes(!noteAsked);
 }
 async function toggleDocFav() {
@@ -541,7 +658,7 @@ async function showRecents() {
     if (!inFav) {
       const rm = document.createElement('button'); rm.className = 'rm';
       rm.textContent = '×'; rm.title = 'Remove from history'; rm.setAttribute('aria-label', 'Remove ' + rec.title + ' from history');
-      rm.onclick = async () => { if (rec.key === storeKey) histPaused = true; if (!favKeys.has(rec.key)) forgetPage(rec.key); await idbDo('readwrite', s => s.delete(RECENT + rec.key)).catch(() => {}); showRecents(); listsChanged(); syncNotes(!noteAsked); };
+      rm.onclick = async () => { if (rec.key === storeKey) histPaused = true; if (!favKeys.has(rec.key)) forgetPage(rec.key); await idbDo('readwrite', s => s.delete(RECENT + rec.key)).catch(() => {}); dropSplits([rec.key], await liveKeys()); showRecents(); listsChanged(); syncNotes(!noteAsked); };
       card.appendChild(rm);
     }
     box.appendChild(card);
@@ -550,6 +667,7 @@ async function showRecents() {
 function setTab(t) { listTab = t; $('libFind').blur(); if (t !== 'lib') $('libFind').value = libQ = ''; hideAsk(''); showRecents(); if (t === 'lib') openLib(true); else libPause(); }
 // The same magazine under a new name or size: move its place and its star across.
 async function moveRec(oldKey, k) {
+  if (splits[oldKey]) { if (!splits[k]) splits[k] = splits[oldKey]; delete splits[oldKey]; writeSplits(); }
   const p = positions(); if (p[oldKey] && !p[k]) p[k] = p[oldKey]; delete p[oldKey]; writePositions(p);
   moveNotes(oldKey, k);
   const fav = await idbDo('readonly', s => s.get(FAV + oldKey));
@@ -704,7 +822,7 @@ async function clearHistory(everything) {
   const keep = new Set(everything ? [] : (await idbDo('readonly', s => s.getAllKeys(rangeOf(FAV)))).map(k => k.slice(FAV.length)));
   const p = positions(); for (const k of Object.keys(p)) if (!keep.has(k)) delete p[k];
   writePositions(p);
-  await idbDo('readwrite', s => s.delete(recentRange()));
+  await idbDo('readwrite', s => s.delete(recentRange())); dropSplits(Object.keys(splits), new Set(keep));
   resetFind(); book.forEach(drawHits); await showRecents();
 }
 async function clearFavourites() {
@@ -713,10 +831,10 @@ async function clearFavourites() {
   favKeys = new Set();
   await idbDo('readwrite', s => s.delete(rangeOf(FAV)));
   const p = positions(); for (const k of favs) if (!recent.has(k)) delete p[k];
-  writePositions(p); await showRecents();
+  writePositions(p); dropSplits(favs, recent); await showRecents();
 }
 async function clearWork() {
-  for (const k of Object.keys(localStorage)) if (k.startsWith('fbanim:') && k !== POS && k !== NOTES && !PREFS.includes(k)) localStorage.removeItem(k);
+  for (const k of Object.keys(localStorage)) if (k.startsWith('fbanim:') && k !== POS && k !== NOTES && k !== SPL && !PREFS.includes(k)) localStorage.removeItem(k);
   const keys = await idbDo('readonly', s => s.getAllKeys());
   for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV) && k !== NDIR && !String(k).startsWith(LDIR) && k !== GKEY && !String(k).startsWith(COV) && k !== LIST) await idbDo('readwrite', s => s.delete(k));
 }
@@ -993,11 +1111,12 @@ function setNote(k, n, text, title, im) {   // text null removes the bookmark
   const id = nid(k, n), inFile = own(nb.c, k) && nb.c[k].pages[n];
   if (text == null) { if (inFile) nb.p[id] = { x: 1, at: Date.now() }; else delete nb.p[id]; }
   else nb.p[id] = { title, ...pageNote(text, Date.now(), im || (((allNotes()[k] || { pages: {} }).pages[n]) || {}).im) };
+  if (k === storeKey && text != null) keepSplit();
   keepNotes(); showNotes();
 }
 function moveNotes(a, b) {
   const d = allNotes()[a]; if (!d) return;
-  const there = allNotes()[b];
+  const there = allNotes()[b]; 
   for (const [n, q] of Object.entries(d.pages)) { if (!there || !there.pages[n]) setNote(b, n, q.t, d.title, q.im); setNote(a, n, null); }
   syncNotes(false);
 }
@@ -1073,15 +1192,16 @@ function notesText(docs) {
   }
   return s;
 }
+const splitsFor = (docs, lib) => Object.fromEntries(Object.entries(splits).filter(([k]) => own(docs, k) || own(lib, k)).sort());
 const writeFile = (docs, lib) => '// LuxFolio favourites, recents, bookmarks and notes. Read or copy this file as you like, but make changes in LuxFolio.\n//\n'
-  + (listText(lib) + notesText(docs)).split('\n').map(l => ('// ' + l).trimEnd()).join('\n') + '\n' + NVAR + '=(' + JSON.stringify({ v: 2, i: nb.i, docs, pf: (folders.s[1] || {}).n || '', fl: folders, lib, hid: hidden }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ');\n';
+  + (listText(lib) + notesText(docs)).split('\n').map(l => ('// ' + l).trimEnd()).join('\n') + '\n' + NVAR + '=(' + JSON.stringify({ v: 2, i: nb.i, docs, pf: (folders.s[1] || {}).n || '', fl: folders, sp: splitsFor(docs, lib), lib, hid: hidden }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ');\n';
 const fileFolders = d => d.fl ? tidyFolders(d.fl) : tidyFolders({ at: 1, s: { 1: { n: d.pf } } });   // pf alone is from before there could be several
 function readFileText(text) {
   if (!text.trim()) return null;
   const a = text.lastIndexOf('\n' + NVAR + '=('), b = text.lastIndexOf(');');
   if (a < 0 || b < a) throw new Error('not a notes file');
   const d = JSON.parse(text.slice(a + NVAR.length + 3, b));
-  return { i: String(d.i || ''), docs: tidyDocs(d.docs), fl: fileFolders(d), lib: d.lib ? tidyLib(d.lib) : null, hid: tidyHidden(d.hid) };   // lib is missing if an older LuxFolio wrote the file
+  return { i: String(d.i || ''), docs: tidyDocs(d.docs), fl: fileFolders(d), sp: tidySplits(d.sp), lib: d.lib ? tidyLib(d.lib) : null, hid: tidyHidden(d.hid) };   // lib is missing if an older LuxFolio wrote the file
 }
 async function mayWrite(ask) {
   const m = { mode: 'readwrite' };
@@ -1108,7 +1228,8 @@ function syncNotes(ask, wipeNotes) {
     if (got && got.hid.at > hidden.at) { keepHidden(got.hid); libAt = 0; }
     if (got && got.fl.at > folders.at) keepFolders(got.fl);
     const L = await localLib(), G = got && got.lib, M = mergeLib(L, G || {}, G ? nb.b : {});
-    if (!got || !G || wipeNotes || Object.keys(sent).length || folders.at > got.fl.at || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G)) await saveTo(ndir, docs, M);
+    if (got) takeSplits(got.sp, k => own(docs, k) || own(M, k));
+    if (!got || !G || wipeNotes || JSON.stringify(splitsFor(docs, M)) !== JSON.stringify(got.sp) || Object.keys(sent).length || folders.at > got.fl.at || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G)) await saveTo(ndir, docs, M);
     nb.b = marksOf(M); if (seen === listsN) listsWait = false;
     if (await applyLib(M, L)) showRecents();
     nb.c = docs; for (const id of Object.keys(sent)) if (nb.p[id] === sent[id]) delete nb.p[id];
@@ -1127,6 +1248,7 @@ function loadBeside() {
     if (!d || typeof d !== 'object' || !d.i || (nb.i && nb.i !== String(d.i))) return;   // none there, or not the file in use
     beside = true; nb.i = String(d.i); nb.c = tidyDocs(d.docs);
     const f = fileFolders(d); if (f.at > folders.at) keepFolders(f);
+    takeSplits(tidySplits(d.sp), k => own(nb.c, k) || (d.lib && own(d.lib, k)));
     if (d.lib) {   // take in what is new in the file; what is new here waits until the file can be written
       const L = await localLib(), G = tidyLib(d.lib); if (await applyLib(mergeLib(L, G, nb.b), L)) showRecents();
       nb.b = marksOf(G); const h = tidyHidden(d.hid); if (h.at > hidden.at) keepHidden(h);
@@ -1174,8 +1296,10 @@ async function reachFile() {
   nproblem = ''; await syncNotes(false); return !nproblem;
 }
 async function clearNotes() {
+  const marked = Object.keys(allNotes());
   if (nb.i) { nb.p = {}; await syncNotes(false, true); if (nproblem) throw new Error('could not empty the file'); }
   nb.c = {}; nb.p = {}; nproblem = ''; keepNotes(); showNotes();
+  dropSplits(marked, await liveKeys());
 }
 function whereNotes() {
   const wait = Object.keys(nb.p).length, can = !!window.showDirectoryPicker;
@@ -1408,7 +1532,8 @@ async function destPage(doc, dest) {
   if (typeof dest === 'string') dest = await doc.getDestination(dest);
   if (!Array.isArray(dest)) return 0;
   const ref = dest[0];
-  return ((ref && typeof ref === 'object') ? await doc.getPageIndex(ref) : (Number.isInteger(ref) ? ref : -1)) + 1;
+  const i = (ref && typeof ref === 'object') ? await doc.getPageIndex(ref) : (Number.isInteger(ref) ? ref : -1);
+  return i >= 0 && doc.place ? doc.place(i, dest) : i + 1;
 }
 async function buildToc() {
   const doc = pdf, rows = [];
@@ -1550,7 +1675,7 @@ function destRect(ctx, a, W, H) {
   const x0 = Math.max(0, Math.min(...xs)), x1 = Math.min(W, Math.max(...xs));
   const y0 = Math.max(0, Math.min(...ys)), y1 = Math.min(H, Math.max(...ys));
   if (!(x1 - x0 > 2 && y1 - y0 > 2)) return null;
-  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, l: -Math.min(...xs) / W, r: Math.max(...xs) / W - 1 };
 }
 
 
@@ -1635,7 +1760,7 @@ async function renderPage(bi, preview) {
     let k = 0;
     x0.drawImage = function (...a) {
       const idx = k++, r = destRect(this, a, W, H), area = r ? r.w * r.h / (W * H) : 0;
-      if (r && area >= MIN_AREA && area <= MAX_AREA && !isSoftEffect(a[0])) images.push({ idx, x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H });
+      if (r && area >= MIN_AREA && area <= MAX_AREA && !(page.half && (page.half === 'l' ? r.r : r.l) > .02) && !isSoftEffect(a[0])) images.push({ idx, x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H });
       return d0.apply(this, a);
     };
     await page.render({ canvasContext: x0, viewport: vp }).promise;
@@ -1764,12 +1889,7 @@ function goToPdfPage(n) {
 async function followLink(tg) {
   if (tg.url) { window.open(tg.url, '_blank', 'noopener'); return; }
   try {
-    let dest = tg.dest;
-    if (typeof dest === 'string') dest = await pdf.getDestination(dest);
-    if (!Array.isArray(dest)) return;
-    const ref = dest[0];
-    const idx = (ref && typeof ref === 'object') ? await pdf.getPageIndex(ref) : (Number.isInteger(ref) ? ref : -1);
-    if (idx >= 0) goToPdfPage(idx + 1);
+    const n = await destPage(pdf, tg.dest); if (n > 0) goToPdfPage(n);
   } catch (e) { console.error(e); }
 }
 
@@ -1960,7 +2080,7 @@ async function saveShareable() {
   // Only what a reader needs: no file names, no history, no searches, no reading position.
   const clean = JSON.parse(JSON.stringify(settings));
   for (const p of Object.values(clean.pics)) { if (p.video) p.video.name = 'Video'; if (p.slides) delete p.slides.names; }
-  const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, videos, slides, pdf: toB64(pdfBytes) };
+  const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, split, videos, slides, pdf: toB64(pdfBytes) };
   const tag = '<script id="embedded" type="application/json">' + JSON.stringify(data).replace(/</g, '\\u003c') + '<\/script>\n';
   const close = '</' + 'body>', pos = SOURCE.lastIndexOf(close);
   const out = new Blob([SOURCE.slice(0, pos) + tag + SOURCE.slice(pos)], { type: 'text/html' });
@@ -2072,6 +2192,7 @@ $('fileInput').onchange = e => { openFile(e.target.files[0]); e.target.value = '
 $('prevArrow').onclick = () => flip && flip.flipPrev();
 $('nextArrow').onclick = () => flip && flip.flipNext();
 $('backCover').onchange = () => { if (pdf) buildBook(0); };
+$('splitSel').onchange = e => setSplit(+e.target.value).catch(x => { console.error(x); toast('Those pages could not be split'); });
 $('animOn').onchange = e => { settings.enabled = e.target.checked; save(); rerender(); book.forEach(drawBoxes); };
 $('editBtn').onclick = () => toggleEdit();
 $('shareBtn').onclick = saveShareable;
@@ -2352,7 +2473,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setFinish(d.finish || 'glossy', false); setBinding(d.binding || 'book', false); setSound(d.sound !== false, false);
     if (d.auto) { autoEvery = d.auto.every || 6; autoLoop = d.auto.loop !== false; $('autoEvery').value = autoEvery; $('autoLoop').checked = autoLoop; }
     $('backCover').checked = d.backCover !== false;
-    openBytes(fromB64(d.pdf), d.name, null);
+    openBytes(fromB64(d.pdf), d.name, null, [1, 2].includes(d.split) ? d.split : 0);
   } catch (e) { console.error(e); }
 });
 })();

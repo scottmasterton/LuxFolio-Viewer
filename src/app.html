@@ -147,6 +147,7 @@
   <div class="needsBook edit-only">
     <h4>This PDF</h4>
     <label class="opt" title="Adds a blank page if needed so the last page always sits alone as the back cover"><input type="checkbox" id="backCover" checked> Last page is the back cover</label>
+    <div class="fold" id="splitRow" hidden><b id="splitHd">Two-page spreads</b><small id="splitSay"></small><select id="splitSel" aria-labelledby="splitHd"><option value="0">Show them as they are</option><option value="1">Split into single pages</option><option value="2">Split, with a wraparound cover</option></select></div>
     <label class="opt" title="Slide pictures into view as each page opens"><input type="checkbox" id="animOn" checked> Animate pictures</label>
     <button id="editBtn" class="wide nopriv" title="Choose how each picture moves (E)">✨ Edit animations</button>
     <button id="shareBtn" class="wide" title="Save one HTML file with this PDF and its animations built in. Nothing from your history goes into it.">🔗 Save shareable copy</button>
@@ -165,7 +166,7 @@
 </div>
 <dialog id="clearDlg" aria-labelledby="clearHd">
   <h3 id="clearHd">Clear saved details</h3>
-  <label><input type="checkbox" id="clrHist"> <span>Viewing history<small>Recent magazines, their covers, and the page you reached in them.</small></span></label>
+  <label><input type="checkbox" id="clrHist"> <span>Viewing history<small>Recent magazines, their covers, the page you reached in them, and how their spreads are split.</small></span></label>
   <label><input type="checkbox" id="clrFav"> <span>Favourites<span id="clrFavN"></span><small>Every star, with its cover, file name and page.</small></span></label>
   <label><input type="checkbox" id="clrNotes"> <span>Bookmarks and notes<span id="clrNotesN"></span><small id="clrNotesSay"></small></span></label>
   <label id="clrLibRow"><input type="checkbox" id="clrLib"> <span>Library covers<small>The covers and names LuxFolio keeps for the PDFs in your folder. They are made again when you next open the Library.</small></span></label>

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0 – 18 December 2026
+
+- PDFs saved as two-page spreads can be split into single pages that turn properly, including ones with a wraparound cover
+- Spreads are split by themselves when a PDF plainly has them; Settings changes it for any PDF with wide pages
+- Bookmarks, notes and the page reached move to the new page numbers
+
 ## 1.8.0 – 18 December 2026
 
 - Folders in the Library list can be collapsed and expanded, one at a time or all together
