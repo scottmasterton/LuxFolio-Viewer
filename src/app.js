@@ -429,7 +429,7 @@ function drawHits(P, bi) {
 
 // ---------- history: recent magazines and the page reached, and favourites ----------
 // Kept in this browser and, if you choose, in the LuxFolio file. Never recorded by a shareable copy, and never written into one.
-const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders', 'shut'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
 const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
 let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
@@ -659,7 +659,7 @@ async function linkFolder(id) {
 // Let go of what is known about the PDFs in one folder. Nothing on the disk is touched.
 async function forgetDir(id) {
   const left = hidden.list.filter(h => idOf(h) !== String(id)); if (left.length !== hidden.list.length) setHidden(left);
-  await loadLib(); libPause(); lib.done = lib.done.filter(i => i !== id); lib.items = lib.items.filter(x => idOf(x.path) !== String(id)); libAt = 0; if (idOf(libDir) === String(id)) libDir = '';
+  keepShut(d => idOf(d) === String(id)); await loadLib(); libPause(); lib.done = lib.done.filter(i => i !== id); lib.items = lib.items.filter(x => idOf(x.path) !== String(id)); libAt = 0; if (idOf(libDir) === String(id)) libDir = '';
   const stay = new Set(lib.items.map(x => x.key)); for (const k of Object.keys(lib.seen)) if (!stay.has(k)) { delete lib.seen[k]; libTried.delete(k); }
   await keepLib(); for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))) if (!stay.has(k.slice(COV.length))) await idbDo('readwrite', s => s.delete(k));
 }
@@ -734,7 +734,7 @@ function setHidden(list) { keepHidden({ at: Date.now(), list }); listsChanged();
 const upOf = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '', leaf = path => path.slice(path.lastIndexOf('/') + 1);
 const keepLib = () => idbDo('readwrite', s => s.put({ seen: lib.seen, items: lib.items.map(({ handle, ...x }) => x), done: lib.done }, LIST)).catch(() => {});
 async function clearLib() {
-  libPause(); lib = { items: [], seen: {}, done: [] }; libDir = ''; libAt = 0; libTried.clear();
+  libPause(); lib = { items: [], seen: {}, done: [] }; libDir = ''; libAt = 0; libTried.clear(); keepShut(() => true);
   await idbDo('readwrite', s => s.delete(rangeOf(COV))); await idbDo('readwrite', s => s.delete(LIST));
 }
 function libPause() { libRun++; libSay = ''; }
@@ -777,6 +777,27 @@ async function scanLib(run, ids) {
   if (!same) { keepLib(); for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))) if (!own(seen, k.slice(COV.length))) await idbDo('readwrite', s => s.delete(k)); }
   if (run === libRun) drawLib();
 }
+// Folders in the list that have been closed. Only how the list looks: what is in them still counts, shows and is searched.
+const CHEV = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+const shut = new Set((() => { try { const l = JSON.parse(pref('shut', '[]')); return Array.isArray(l) ? l.filter(x => typeof x === 'string') : []; } catch (e) { return []; } })());
+function keepShut(drop) { if (drop) for (const d of [...shut]) if (drop(d)) shut.delete(d); if (shut.size) setPref('shut', JSON.stringify([...shut].slice(-500))); else localStorage.removeItem('fbanim:shut'); }
+const treeRows = () => [...$('libTree').querySelectorAll('.lrow')];
+function foldTree() {
+  const rows = treeRows(), here = new Set(rows.map(r => r.dataset.d)), all = $('foldAll'); let open = false;
+  for (const r of rows) {
+    const d = r.dataset.d, x = r.querySelector('.x'); let hide = false; for (let u = upOf(d); u; u = upOf(u)) if (here.has(u) && shut.has(u)) hide = true;
+    r.hidden = hide; if (!x) continue;
+    const on = !shut.has(d), name = r.querySelector('.t').textContent; if (on) open = true; x.classList.toggle('open', on); x.title = on ? 'Collapse' : 'Expand'; x.setAttribute('aria-expanded', on); x.setAttribute('aria-label', x.title + ' ' + name);
+  }
+  if (all) all.textContent = open ? 'Collapse all' : 'Expand all';
+}
+// If the folder being looked at has just been closed away, show the one it is in.
+function foldTo() {
+  const here = new Set(treeRows().map(r => r.dataset.d)); keepShut(d => dirs[idOf(d)] && !libAsk.length && !libGone.length && !here.has(d)); foldTree();
+  let to = libDir; for (let u = upOf(libDir); u; u = upOf(u)) if (here.has(u) && shut.has(u)) to = u;
+  if (to !== libDir) { libDir = to; drawLib(); }
+}
+function foldDir(d) { if (!shut.delete(d)) shut.add(d); foldTo(); for (const r of treeRows()) if (r.dataset.d === d && !r.contains(document.activeElement)) r.querySelector('.x').focus(); }
 const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 const niceName = n => n.replace(/\.pdf$/i, '');
 function drawLib() {
@@ -786,10 +807,17 @@ function drawLib() {
   const isRoot = d => /^\d:$/.test(d), say1 = d => isRoot(d) ? dirName(+d[0]) : leaf(d);
   const order = p => p.split('/'), list1 = [...count.keys()].filter(d => multi || !isRoot(d)).sort((a, b) => { const x = order(a), y = order(b); for (let i = 0; i < Math.min(x.length, y.length); i++) { const c = byName(x[i], y[i]); if (c) return c; } return x.length - y.length; });
   const top = tree.scrollTop; tree.innerHTML = ''; tree.hidden = !list1.length;
+  const nest = new Set(list1.map(upOf).filter(d => d && list1.includes(d))), nests = nest.size > 0;
+  if (nests) { const a = document.createElement('button'); a.id = 'foldAll'; a.onclick = () => { const some = [...nest].some(d => !shut.has(d)); for (const d of nest) some ? shut.add(d) : shut.delete(d); foldTo(); }; tree.append(a); }
   for (const d of ['', ...list1]) {
     const r = document.createElement('div'), b = document.createElement('button'), t = document.createElement('span'), c = document.createElement('span'), on = d === (libQ ? '' : libDir);
-    r.className = 'lrow' + (isRoot(d) ? ' root' : ''); b.className = 'f' + (on ? ' on' : ''); b.setAttribute('aria-pressed', on); t.className = 't'; c.className = 'c';
-    b.innerHTML = FOLDER; b.style.paddingLeft = 12 + (d ? Math.min(5, d.split('/').length - (multi ? 1 : 2)) * 20 : 0) + 'px'; t.textContent = d ? say1(d) : 'All PDFs'; b.title = d ? crumbs(d) : ''; c.textContent = d ? count.get(d) : n;
+    r.dataset.d = d; r.className = 'lrow' + (isRoot(d) ? ' root' : ''); b.className = 'f' + (on ? ' on' : ''); b.setAttribute('aria-pressed', on); t.className = 't'; c.className = 'c';
+    b.innerHTML = FOLDER; b.style.paddingLeft = (nests ? 28 : 12) + (d ? Math.min(5, d.split('/').length - (multi ? 1 : 2)) * 18 : 0) + 'px'; t.textContent = d ? say1(d) : 'All PDFs'; b.title = d ? crumbs(d) : ''; c.textContent = d ? count.get(d) : n;
+
+    if (d && nest.has(d)) {
+      const x = document.createElement('button'); x.className = 'x'; x.innerHTML = CHEV; x.style.left = parseInt(b.style.paddingLeft) - 26 + 'px'; x.onclick = () => foldDir(d); r.append(x);
+      r.onkeydown = e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.stopPropagation(); e.preventDefault(); if (shut.has(d) === (e.key === 'ArrowRight')) foldDir(d); };
+    }
     b.append(t, c); b.onclick = () => { libDir = d; libQ = ''; $('libFind').value = ''; drawLib(); $('drop').scrollTop = 0; }; r.append(b);
     if (d && !isRoot(d)) {
       const m = document.createElement('button'); m.className = 'm'; m.textContent = '⋯'; m.title = 'Hide this folder'; m.setAttribute('aria-label', 'Hide the folder ' + leaf(d));
@@ -797,7 +825,7 @@ function drawLib() {
     }
     tree.append(r);
   }
-  tree.scrollTop = top;
+  foldTree(); tree.scrollTop = top;
   const q = libQ.toLowerCase(), list = (q || !libDir ? once : lib.items).filter(x => q ? niceName(x.name).toLowerCase().includes(q) : !libDir || inDir(upOf(x.path), libDir));
   const when = x => Math.max(x.mod, lib.seen[x.key] || 0); list.sort($('libSort').value === 'az' ? (a, b) => byName(a.name, b.name) : (a, b) => when(b) - when(a) || byName(a.name, b.name));
   $('libName').textContent = q ? 'Matches for “' + libQ + '”' : libDir ? say1(libDir) : 'All PDFs'; $('libHead').hidden = !n; countLib(list, q);
@@ -901,7 +929,7 @@ function hideAsk(d, x, y) {
 async function hideFolder(d) {
   setHidden([...hidden.list.filter(h => !inDir(full(h), d)), bare(d)]);
   const gone = lib.items.filter(x => isHidden(x.path)); lib.items = lib.items.filter(x => !isHidden(x.path)); const stay = new Set(lib.items.map(x => x.key));
-  if (libDir && inDir(libDir, d)) libDir = ''; hideAsk('');
+  keepShut(s => inDir(s, d)); if (libDir && inDir(libDir, d)) libDir = ''; hideAsk('');
   for (const x of gone) if (!stay.has(x.key)) { delete lib.seen[x.key]; libTried.delete(x.key); }
   drawLib(); await keepLib(); for (const x of gone) if (!stay.has(x.key)) await idbDo('readwrite', s => s.delete(COV + x.key)).catch(() => {});
 }

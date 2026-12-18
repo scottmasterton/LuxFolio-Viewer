@@ -56,7 +56,7 @@ A shareable copy contains the PDF, its animations and any videos or slideshow pi
 In **Settings > Folders**:
 
 - **Keep my lists and notes safe**: choose the folder that has `LuxFolio Viewer.html` in it. LuxFolio writes `LuxFolio notes.txt` there, holding your favourites, recents, bookmarks, notes, and the names of your PDF folders and hidden folders. If the browser is cleared, they come back when LuxFolio is next opened; choose the folder again to carry on saving to the file.
-- **Your PDF folders**: choose the main folder you keep PDFs in, and add up to two more if you like, such as OneDrive or Google Drive folders on the PC. LuxFolio only reads them. PDFs are found again wherever they are moved inside them, and the Library tab shows them all. Right-click a folder there to hide it; hidden folders are listed in Settings.
+- **Your PDF folders**: choose the main folder you keep PDFs in, and add up to two more if you like, such as OneDrive or Google Drive folders on the PC. LuxFolio only reads them. PDFs are found again wherever they are moved inside them, and the Library tab shows them all. Click the arrow beside a folder to collapse or expand it. Right-click a folder to hide it; hidden folders are listed in Settings.
 
 The file lists names, covers and notes in a form anyone using the computer can read, and `.gitignore` keeps it out of this project. Animations, videos and slideshows are not in it. **Clear saved details** removes what you clear from the file as well.
 

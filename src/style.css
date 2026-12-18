@@ -283,6 +283,7 @@
   #drop.hd > .bindPick button, #drop.hd > #chooseBtn { min-height: 40px; } #drop.hd #privRow { margin-top: 0; padding: 0 14px; min-height: 50px; } #drop.hd #privRow small { display: none; }
   #drop.hd #recents { order: 2; flex: 0 0 100%; max-width: 100%; margin: 8px 0 20px; align-items: stretch; } #drop.hd #fixBar { align-self: center; }
   #drop.hd > .hint { order: 3; flex: 0 0 100%; } #drop.lib > .hint { display: none; } #drop.hd #libClose { order: 1; }
+  #drop.hd #recentList, #drop.hd #libPane { margin-top: 42px; }
   @media (max-width: 1290px) { #drop.hd #libClose { position: static; } }
   #drop.lib #recentList { display: none; }
   #libFind { font: inherit; font-size: 14px; width: min(290px, 70vw); height: 40px; margin-left: 12px; padding: 0 14px; color: var(--ink); background: var(--bar); border: 1px solid var(--edge); border-radius: 10px; } #recents .rh #libFind { width: min(290px, 70vw); cursor: text; }
@@ -303,6 +304,8 @@
   #libHide { position: fixed; z-index: 60; width: 320px; max-width: calc(100vw - 20px); text-align: left; font-size: 14px; line-height: 1.5; background: var(--pop); color: var(--ink); border: 1px solid var(--popedge); border-radius: 12px; padding: 16px; box-shadow: 0 14px 44px rgba(0,0,0,.45); }
   #libHide b { font-size: 16px; overflow-wrap: anywhere; } #libHide p { margin: 8px 0 14px; color: var(--muted); } #libHide .end { display: flex; justify-content: flex-end; gap: 8px; }
   .drow { margin-top: 8px; padding: 10px; border: 1px solid var(--edge2); border-radius: 10px; } .drow input { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; color: var(--ink); background: var(--field); border: 1px solid var(--edge); border-radius: 7px; padding: 6px 9px; } .drow input:focus { outline: 2px solid var(--accent); outline-offset: -1px; } .drow .db { display: flex; gap: 8px; margin-top: 8px; } .drow .db button { background: var(--soft); font-size: 13px; padding: 6px 10px; }
+  .lrow[hidden] { display: none; } .lrow .x { position: absolute; z-index: 1; top: 7px; width: 26px; height: 26px; min-height: 0; padding: 0; justify-content: center; border-radius: 6px; color: var(--muted); } .lrow .x svg { transition: transform .12s; } .lrow .x.open svg { transform: rotate(90deg); } .lrow:has(.f.on) .x { color: var(--on); } .lrow .x:hover:not(:disabled) { color: var(--ink); } .lrow:has(.f.on) .x:hover:not(:disabled) { color: var(--on); background: rgba(0,0,0,.14); }
+  #foldAll { display: block; margin: 0 2px 4px auto; padding: 4px 8px; min-height: 0; font-size: 12.5px; color: var(--muted); } @media (prefers-reduced-motion: reduce) { .lrow .x svg { transition: none; } }
   #libTree .lrow.root:not(:first-child) { margin-top: 8px; } .lrow.root .t { font-weight: 600; } #libNotes { display: contents; }
   #hidBox { margin-top: 10px; font-size: 13px; } #hidBox summary { cursor: pointer; color: var(--muted); padding: 4px 0; } .hidrow { display: flex; align-items: center; gap: 10px; padding: 3px 0; } .hidrow span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .hidrow button { background: var(--soft); font-size: 13px; padding: 6px 10px; }
   @media (max-width: 820px) { #libPane { flex-direction: column; } #libTree { width: 100%; position: static; max-height: 230px; } #libMain { width: 100%; } }

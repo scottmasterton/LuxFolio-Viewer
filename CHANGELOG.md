@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0 – 18 December 2026
+
+- Folders in the Library list can be collapsed and expanded, one at a time or all together
+
+## 1.7.1 – 18 December 2026
+
+- More space between the heading and the covers
+
 ## 1.7.0 – 18 December 2026
 
 - Up to three PDF folders, such as one on the PC, one in OneDrive and one in Google Drive, each with a name of your choice; the same PDF in two of them is shown once
