@@ -429,7 +429,7 @@ function drawHits(P, bi) {
 
 // ---------- history: recent magazines and the page reached, and favourites ----------
 // Kept in this browser and, if you choose, in the LuxFolio file. Never recorded by a shareable copy, and never written into one.
-const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
 const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
 let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
@@ -512,9 +512,9 @@ async function showRecents() {
   favKeys = new Set(favs.map(f => f.key)); markFav();
   all.sort((a, b) => b.when - a.when); favs.sort((a, b) => b.when - a.when);
   for (const old of all.splice(9)) idbDo('readwrite', s => s.delete(RECENT + old.key)).catch(() => {});
-  $('recents').hidden = !all.length && !favs.length && !ldir; noHandle = [...all, ...favs].some(x => !x.handle); showFix();
+  $('recents').hidden = !all.length && !favs.length && !dirIds().length; noHandle = [...all, ...favs].some(x => !x.handle); showFix();
   const inLib = listTab === 'lib' && !$('recents').hidden, inFav = listTab === 'fav', list = inFav ? favs : all;
-  $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('lib', inLib); $('libPane').hidden = $('libFind').hidden = !inLib; sizeSlider(inLib);
+  $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('hd', !$('recents').hidden); $('drop').classList.toggle('lib', inLib); $('libPane').hidden = !inLib; $('libFind').hidden = !dirIds().length; libTab(); sizeSlider(inLib);
   for (const [id, on] of [['tabRecent', !inFav && !inLib], ['tabFav', inFav], ['tabLib', inLib]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
   box.innerHTML = ''; if (inLib) { for (const c of $('libGrid').querySelectorAll('.rcard')) paintStar(c.querySelector('.star'), favKeys.has(c.dataset.key), c.title); return; }
   if (!list.length) {
@@ -547,7 +547,7 @@ async function showRecents() {
     box.appendChild(card);
   }
 }
-function setTab(t) { listTab = t; hideAsk(''); showRecents(); if (t === 'lib') openLib(true); else libPause(); }
+function setTab(t) { listTab = t; $('libFind').blur(); if (t !== 'lib') $('libFind').value = libQ = ''; hideAsk(''); showRecents(); if (t === 'lib') openLib(true); else libPause(); }
 // The same magazine under a new name or size: move its place and its star across.
 async function moveRec(oldKey, k) {
   const p = positions(); if (p[oldKey] && !p[k]) p[k] = p[oldKey]; delete p[oldKey]; writePositions(p);
@@ -564,15 +564,15 @@ async function openRecent(rec, page) {
   if (lostKeys.delete(rec.key)) { chooseFile(rec); return; }
   const ask = { mode: 'read' }; let h = null, may = false;   // the browser asks before an old file is read again
   try {
-    if (ldir && (rec.path || !rec.handle)) { may = await mayRead(true); if (may) h = await byPath(rec); }
+    const root = +idOf(rec.path); if (rec.path && dirs[root]) { may = await mayRead(root, true); if (may) h = await byPath(rec); }
     if (!h && rec.handle) {
       if (await rec.handle.queryPermission(ask) !== 'granted' && await rec.handle.requestPermission(ask) !== 'granted') { toast('The browser was not allowed to open that file'); return; }
       try { await rec.handle.getFile(); h = rec.handle; } catch (e) { if (e.name !== 'NotFoundError') throw e; }
     }
-    if (!h && ldir && (may || await mayRead(true))) { may = true; h = await searchFolder(rec); }
-    if (!h && ldir && !may) { toast('The browser was not allowed to look in your PDF folder'); return; }
+    if (!h && dirIds().length) { for (const id of dirIds()) if (await mayRead(id, true)) may = true; if (may) h = await searchFolder(rec); }
+    if (!h && dirIds().length && !may) { toast('The browser was not allowed to look in your PDF ' + (dirIds().length > 1 ? 'folders' : 'folder')); return; }
     if (!h) {
-      if (may) { lostKeys.add(rec.key); toast('“' + rec.name + '” is not in your PDF folder. Click it again to find it yourself.'); }
+      if (may) { lostKeys.add(rec.key); toast('“' + rec.name + '” is not in your PDF folder' + (dirIds().length > 1 ? 's' : '') + '. Click it again to find it yourself.'); }
       else { toast(rec.handle ? '“' + rec.name + '” has been moved or renamed. Please find it again.' : 'Please choose “' + rec.name + '” again'); chooseFile(rec); }
       return;
     }
@@ -581,20 +581,35 @@ async function openRecent(rec, page) {
     await openFile(file, h);
   } catch (e) { toast('Could not open that file'); console.warn(e); }
 }
-// ---------- the PDF folder ----------
-// One folder, with any number inside it. Knowing it means a PDF can be found again wherever it is moved to in there,
+// ---------- the PDF folders ----------
+// Up to three folders, with any number inside each. Knowing them means a PDF can be found again wherever it is moved to in there,
 // and that a list read back from the LuxFolio file can be opened without finding each PDF by hand.
-const LDIR = 'lib|dir'; let ldir = null, noHandle = false;
-async function mayRead(ask) {
-  const m = { mode: 'read' }; if (!ldir) return false;
-  return await ldir.queryPermission(m) === 'granted' || (ask && await ldir.requestPermission(m) === 'granted');
+// A path in the first folder is written plainly; in the others it starts with the folder's number and a colon, which no real name can hold.
+const LDIR = 'lib|dir', DIRMAX = 3, dirKey = id => id === 1 ? LDIR : LDIR + id; let noHandle = false;
+const dirs = {};   // number -> the browser's link to the folder
+const tidyFolders = d => { const s = {}; for (let i = 1; i <= DIRMAX; i++) { const q = d && d.s && d.s[i]; if (q && typeof q.n === 'string' && q.n) s[i] = { n: q.n, l: typeof q.l === 'string' ? q.l.slice(0, 40) : '' }; } return { at: +(d && d.at) || 0, s }; };
+let folders = (() => { try { return tidyFolders(JSON.parse(pref('folders', 'null'))); } catch (e) { return { at: 0, s: {} }; } })();   // their names, which outlive the links
+const dirIds = () => Object.keys(dirs).map(Number), lostDirs = () => Object.keys(folders.s).map(Number).filter(i => !dirs[i]);
+const freeDir = () => { for (let i = 1; i <= DIRMAX; i++) if (!dirs[i] && !folders.s[i]) return i; return 0; };
+const full = p => /^\d:/.test(p) ? p : '1:/' + p, bare = p => p.replace(/^1:\//, ''), idOf = p => full(p || '')[0];
+function keepFolders(f) { folders = f; if (f.at) setPref('folders', JSON.stringify(f)); }
+function setFolder(id, n, l) { const s = { ...folders.s }; if (n) s[id] = { n, l }; else delete s[id]; keepFolders({ at: Date.now(), s }); }
+const rawName = i => (folders.s[i] || {}).l || (dirs[i] && dirs[i].name) || (folders.s[i] || {}).n || 'PDFs';
+function dirName(id) { let n = 1; for (let i = 1; i < id; i++) if ((dirs[i] || folders.s[i]) && rawName(i) === rawName(id)) n++; return rawName(id) + (n > 1 ? ' (' + n + ')' : ''); }
+const several = () => new Set([...dirIds(), ...lostDirs()]).size > 1;
+const quoted = ids => ids.map(i => '“' + dirName(i) + '”').join(', ').replace(/, ([^,]*)$/, ' and $1');
+// A path as a person would say it: the folder's name first if there is more than one
+const crumbs = p => { const q = full(p).split('/'), id = +q.shift()[0]; return (several() || !q.length ? [dirName(id), ...q] : q).join(' › '); };
+async function mayRead(id, ask) {
+  const m = { mode: 'read' }, d = dirs[id]; if (!d) return false;
+  try { return await d.queryPermission(m) === 'granted' || (!!ask && await d.requestPermission(m) === 'granted'); } catch (e) { return false; }
 }
-async function pathIn(h) { try { const p = ldir && h && await ldir.resolve(h); return p ? p.join('/') : ''; } catch (e) { return ''; } }
+async function pathIn(h) { if (h) for (const id of dirIds()) try { const p = await dirs[id].resolve(h); if (p) return bare(id + ':/' + p.join('/')); } catch (e) {} return ''; }
 const sizeOf = rec => +rec.key.slice(rec.key.lastIndexOf(':') + 1);
 async function byPath(rec) {
   if (!rec.path) return null;
   try {
-    const parts = rec.path.split('/'), last = parts.pop(); let d = ldir;
+    const parts = full(rec.path).split('/'), last = parts.pop(); let d = dirs[+parts.shift()[0]]; if (!d) return null;
     for (const p of parts) d = await d.getDirectoryHandle(p);
     const h = await d.getFileHandle(last); await h.getFile(); return h;
   } catch (e) { return null; }   // moved, so look for it
@@ -606,7 +621,8 @@ async function listFolder() {
     try { for await (const h of d.values()) { if (--left < 0) return; if (h.kind === 'file') { if (/\.pdf$/i.test(h.name)) out.push(h); } else if (!/^[.$]/.test(h.name)) subs.push(h); } } catch (e) { return; }   // a folder that may not be read is passed over
     if (depth < 12) for (const s of subs) await walk(s, depth + 1);
   };
-  await walk(ldir, 0); return out;
+  for (const id of dirIds()) if (await mayRead(id)) await walk(dirs[id], 0);
+  return out;
 }
 // The same name and size is the same PDF. The same name with another size is a newer version, but only if there is just one.
 async function searchFolder(rec, files) {
@@ -614,13 +630,19 @@ async function searchFolder(rec, files) {
   for (const h of same) try { if ((await h.getFile()).size === sizeOf(rec)) return h; } catch (e) {}
   return same.length === 1 ? same[0] : null;
 }
-async function linkFolder() {
+async function linkFolder(id) {
   if (!window.showDirectoryPicker) { toast('This browser cannot use folders. Chrome and Edge can.'); return; }
   let dir; try { dir = await showDirectoryPicker({ id: 'luxpdfs', mode: 'read' }); } catch (e) { if (e.name !== 'AbortError') { console.error(e); toast('That folder could not be used. Please choose another.'); } return; }
-  if (ldir ? !await ldir.isSameEntry(dir).catch(() => false) : dir.name !== nb.pf) { if (hidden.list.length) setHidden([]); }   // hidden folders belong to the folder they were in
-  if (ldir && !await ldir.isSameEntry(dir).catch(() => false)) await clearLib();
-  ldir = dir; try { await idbDo('readwrite', s => s.put(dir, LDIR)); } catch (e) { console.error(e); }
-  if (!await mayRead(true).catch(() => false)) { toast('The browser was not allowed to look in that folder'); showFix(); return; }
+  for (const i of dirIds()) if (i !== id) {
+    const d = dirs[i], over = await d.resolve(dir).catch(() => null) || await dir.resolve(d).catch(() => null);
+    if (over) { toast('That folder overlaps with “' + dirName(i) + '”, so it was not added.'); return; }
+  }
+  if (!id) id = lostDirs().find(i => folders.s[i].n === dir.name) || freeDir() || lostDirs()[0]; if (!id) return;
+  const same = dirs[id] ? await dirs[id].isSameEntry(dir).catch(() => false) : !!folders.s[id] && folders.s[id].n === dir.name;
+  if (!same) await forgetDir(id);   // hidden folders and covers belong to the folder they were in
+  const was = folders.s[id]; dirs[id] = dir; if (!was || was.n !== dir.name) setFolder(id, dir.name, was ? was.l : '');
+  try { await idbDo('readwrite', s => s.put(dir, dirKey(id))); } catch (e) { console.error(e); }
+  if (!await mayRead(id, true)) { toast('The browser was not allowed to look in that folder'); showRecents(); return; }
   toast('Looking for your PDFs…');
   const files = await listFolder(), keys = new Set(), found = new Set();
   for (const pre of [RECENT, FAV]) for (const rec of await idbDo('readonly', s => s.getAll(rangeOf(pre)))) {
@@ -631,24 +653,51 @@ async function linkFolder() {
     if (await idbDo('readonly', s => s.get(pre + rec.key))) await putRec(pre, rec);
   }
   await showRecents(); listsChanged(); syncNotes(false); if (listTab === 'lib') openLib(false);
-  toast(!keys.size ? 'PDF folder set' : found.size === keys.size ? 'PDF folder set. All your PDFs are in it.' : 'PDF folder set. Found ' + found.size + ' of ' + keys.size + ' PDFs.');
+  const set = dirIds().length > 1 ? '“' + dirName(id) + '” added' : 'PDF folder set';
+  toast(!keys.size || dirIds().length > 1 ? set : found.size === keys.size ? set + '. All your PDFs are in it.' : set + '. Found ' + found.size + ' of ' + keys.size + ' PDFs.');
+}
+// Let go of what is known about the PDFs in one folder. Nothing on the disk is touched.
+async function forgetDir(id) {
+  const left = hidden.list.filter(h => idOf(h) !== String(id)); if (left.length !== hidden.list.length) setHidden(left);
+  await loadLib(); libPause(); lib.done = lib.done.filter(i => i !== id); lib.items = lib.items.filter(x => idOf(x.path) !== String(id)); libAt = 0; if (idOf(libDir) === String(id)) libDir = '';
+  const stay = new Set(lib.items.map(x => x.key)); for (const k of Object.keys(lib.seen)) if (!stay.has(k)) { delete lib.seen[k]; libTried.delete(k); }
+  await keepLib(); for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))) if (!stay.has(k.slice(COV.length))) await idbDo('readwrite', s => s.delete(k));
+}
+async function removeDir(id) {
+  const name = dirName(id); await forgetDir(id); delete dirs[id]; setFolder(id); await idbDo('readwrite', s => s.delete(dirKey(id)));
+  for (const pre of [RECENT, FAV]) for (const rec of await idbDo('readonly', s => s.getAll(rangeOf(pre)))) if (rec.path && idOf(rec.path) === String(id)) await putRec(pre, { ...rec, path: '' });
+  await showRecents(); listsChanged(); syncNotes(false); if (listTab === 'lib') openLib(false); toast('“' + name + '” removed from LuxFolio. Its PDFs have not been touched.');
+}
+const useFolder = id => linkFolder(id).catch(e => { console.error(e); toast('That folder could not be used. Please choose another.'); });
+function drawDirs() {
+  const box = $('dirList'); if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; box.innerHTML = '';
+  for (const id of [...new Set([...dirIds(), ...lostDirs()])].sort()) {
+    const r = document.createElement('div'), i = document.createElement('input'), s = document.createElement('small'), b = document.createElement('div'), ch = document.createElement('button'), rm = document.createElement('button'), real = dirs[id] ? dirs[id].name : folders.s[id].n;
+    r.className = 'drow'; b.className = 'db'; i.value = rawName(id); i.maxLength = 40; i.setAttribute('list', 'dirNames'); i.setAttribute('aria-label', 'What to call the folder ' + real); i.title = 'What to call it in LuxFolio'; i.spellcheck = false;
+    i.onfocus = () => i.select(); i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') i.blur(); };
+    i.onchange = () => { const v = i.value.trim(); setFolder(id, real, v === real ? '' : v); listsChanged(); syncNotes(false); setTimeout(drawDirs); if (listTab === 'lib') drawLib(); };
+    s.textContent = dirs[id] ? 'The folder “' + real + '”' : 'The folder “' + real + '”. Choose it again to use it here.';
+    ch.textContent = dirs[id] ? 'Change…' : 'Choose again…'; ch.onclick = () => useFolder(id); rm.textContent = 'Remove'; rm.title = 'Take it out of LuxFolio. Its PDFs are not touched.'; rm.onclick = () => removeDir(id).catch(console.error);
+    for (const q of [ch, rm]) q.setAttribute('aria-label', q.textContent.replace('…', '') + ' ' + dirName(id)); b.append(ch, rm); r.append(i, s, b); box.append(r);
+  }
 }
 // What the opening screen and Settings say about the two folders.
 function showFix() {
   if (shared) return;
-  const back = !!nb.i && !ndir, lost = noHandle && !ldir && listTab !== 'lib', wait = !!ndir && listsWait && nproblem === 'locked', here = hereFolder();
-  $('fixSay').textContent = back && lost ? 'These came back from your LuxFolio file. Choose two folders to carry on as before: the one LuxFolio is in' + (here ? ' (' + here + ')' : '') + ', and your PDF folder' + (nb.pf ? ' (“' + nb.pf + '”)' : '') + '.'
+  const back = !!nb.i && !ndir, gone = lostDirs(), lost = noHandle && (gone.length > 0 || !dirIds().length) && listTab !== 'lib', theirs = 'your PDF folder' + (gone.length > 1 ? 's' : '') + (gone.length ? ' (' + quoted(gone) + ')' : ''), wait = !!ndir && listsWait && nproblem === 'locked', here = hereFolder();
+  $('fixSay').textContent = back && lost ? 'These came back from your LuxFolio file. To carry on as before, choose the folder LuxFolio is in' + (here ? ' (' + here + ')' : '') + ', and ' + theirs + '.'
     : back ? 'Your LuxFolio file was found. Choose the folder it is in' + (here ? ' (' + here + ')' : '') + ', so new changes are saved to it.'
-    : lost ? 'LuxFolio does not know where some of these PDFs are. Choose your PDF folder' + (nb.pf ? ' (“' + nb.pf + '”)' : '') + ' and it will find them.' : 'Your latest changes are not in your LuxFolio file yet.';
-  $('fixFile').textContent = back ? 'Choose the LuxFolio folder…' : 'Save them now'; $('fixFile').hidden = !back && !wait; $('fixPdf').hidden = !lost;
+    : lost ? 'LuxFolio does not know where some of these PDFs are. Choose ' + theirs + ' and it will find them.' : 'Your latest changes are not in your LuxFolio file yet.';
+  $('fixFile').textContent = back ? 'Choose the LuxFolio folder…' : 'Save them now'; $('fixFile').hidden = !back && !wait; $('fixPdf').hidden = !lost; $('fixPdf').textContent = gone.length ? 'Choose “' + dirName(gone[0]) + '”…' : 'Choose your PDF folder…';
   $('fixBar').hidden = !(back || lost || wait) || !window.showDirectoryPicker;
-  $('ldirSay').textContent = ldir ? '“' + ldir.name + '”, and every folder inside it. PDFs are found again wherever you move them in there.' : 'Choose the main folder you keep PDFs in. LuxFolio can then find them again if you move them.';
-  $('ldirBtn').textContent = ldir ? 'Change folder…' : 'Choose folder…';
+  const many = dirIds().length + gone.length;
+  $('ldirSay').textContent = many ? 'Everything in them, and in the folders inside, is in your Library. You can have up to ' + DIRMAX + '.' : 'Choose the main folder you keep PDFs in. You can add up to ' + DIRMAX + ', such as one on this PC, one in OneDrive and one in Google Drive.';
+  $('ldirBtn').textContent = many ? 'Add another folder…' : 'Choose folder…'; $('ldirBtn').hidden = many >= DIRMAX; drawDirs();
   sayHidden();
   const [say, btn] = whereNotes(); $('ndirSay').textContent = (nb.i || ndir ? '' : 'Favourites, recents, bookmarks and notes. ') + say + (btn && !ndir && here ? ' Best folder to choose: ' + here : ''); $('ndirBtn').textContent = btn; $('ndirBtn').hidden = !btn;
 }
 $('fixFile').onclick = $('ndirBtn').onclick = () => linkNotes();
-$('fixPdf').onclick = $('ldirBtn').onclick = () => linkFolder().catch(e => { console.error(e); toast('That folder could not be used. Please choose another.'); });
+$('fixPdf').onclick = () => useFolder(lostDirs()[0]); $('ldirBtn').onclick = () => useFolder();
 // Favourites keep their page when only the history is cleared. With everything = true no page is kept at all.
 async function clearHistory(everything) {
   histPaused = true;
@@ -669,55 +718,62 @@ async function clearFavourites() {
 async function clearWork() {
   for (const k of Object.keys(localStorage)) if (k.startsWith('fbanim:') && k !== POS && k !== NOTES && !PREFS.includes(k)) localStorage.removeItem(k);
   const keys = await idbDo('readonly', s => s.getAllKeys());
-  for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV) && k !== NDIR && k !== LDIR && k !== GKEY && !String(k).startsWith(COV) && k !== LIST) await idbDo('readwrite', s => s.delete(k));
+  for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV) && k !== NDIR && !String(k).startsWith(LDIR) && k !== GKEY && !String(k).startsWith(COV) && k !== LIST) await idbDo('readwrite', s => s.delete(k));
 }
-// ---------- the library: everything in the PDF folder ----------
+// ---------- the library: everything in the PDF folders ----------
 // Names, folders and covers are kept in this browser so it opens quickly. Folders are only ever read.
 const COV = 'cov|', LIST = 'libr|list';
-let lib = { items: [], seen: {}, done: false }, libDir = '', libQ = '', libRun = 0, libAt = 0, libSay = '', libLoaded = false;
+// Paths here always start with the folder's number. done lists the folders that have been looked through before.
+let lib = { items: [], seen: {}, done: [] }, libDir = '', libQ = '', libRun = 0, libAt = 0, libSay = '', libLoaded = null, libAsk = [], libGone = [], libGot = '';
 let hidden = (() => { try { return tidyHidden(JSON.parse(pref('hidden', 'null'))); } catch (e) { return { at: 0, list: [] }; } })();
 function tidyHidden(h) { return h && Array.isArray(h.list) ? { at: +h.at || 0, list: [...new Set(h.list.filter(x => typeof x === 'string' && x))].slice(0, 500) } : { at: 0, list: [] }; }
 const inDir = (path, dir) => { const p = path.toLowerCase(), d = dir.toLowerCase(); return p === d || p.startsWith(d + '/'); };
-const isHidden = path => hidden.list.some(h => inDir(path, h));
+const isHidden = path => hidden.list.some(h => inDir(path, full(h)));
 function keepHidden(h) { hidden = h; if (h.at) setPref('hidden', JSON.stringify(h)); sayHidden(); }
 function setHidden(list) { keepHidden({ at: Date.now(), list }); listsChanged(); syncNotes(false); }
 const upOf = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '', leaf = path => path.slice(path.lastIndexOf('/') + 1);
-const keepLib = () => idbDo('readwrite', s => s.put({ seen: lib.seen, items: lib.items.map(({ handle, ...x }) => x) }, LIST)).catch(() => {});
+const keepLib = () => idbDo('readwrite', s => s.put({ seen: lib.seen, items: lib.items.map(({ handle, ...x }) => x), done: lib.done }, LIST)).catch(() => {});
 async function clearLib() {
-  libPause(); lib = { items: [], seen: {}, done: false }; libDir = ''; libAt = 0; libTried.clear();
+  libPause(); lib = { items: [], seen: {}, done: [] }; libDir = ''; libAt = 0; libTried.clear();
   await idbDo('readwrite', s => s.delete(rangeOf(COV))); await idbDo('readwrite', s => s.delete(LIST));
 }
 function libPause() { libRun++; libSay = ''; }
+const loadLib = () => libLoaded = libLoaded || (async () => {
+  try { const l = await idbDo('readonly', s => s.get(LIST)); if (l && !lib.items.length) lib = { items: l.items.map(x => ({ ...x, path: full(x.path) })).filter(x => !isHidden(x.path) && dirs[idOf(x.path)]), seen: l.seen || {}, done: Array.isArray(l.done) ? l.done : [1] }; } catch (e) {}
+})();
+// The same PDF kept in two of the folders is shown once, from the folder that comes first.
+function libOnce() { const first = new Map(); for (const x of lib.items) { const i = idOf(x.path), f = first.get(x.key); if (!f || i < f) first.set(x.key, i); } return lib.items.filter(x => idOf(x.path) === first.get(x.key)); }
+function libTab(n = libOnce().length) { $('tabLib').textContent = 'Library' + (n ? ' (' + n + ')' : ''); }
 // Show what is already known at once, then look for changes.
 async function openLib(ask) {
-  const run = ++libRun;
-  if (!libLoaded) {
-    libLoaded = true;
-    try { const l = await idbDo('readonly', s => s.get(LIST)); if (l && !lib.items.length) lib = { items: l.items.filter(x => !isHidden(x.path)), seen: l.seen || {}, done: true }; } catch (e) {}
-  }
-  libSay = ''; drawLib(); if (!ldir) return;
-  let may = false; try { may = await mayRead(ask); } catch (e) {}
-  if (run !== libRun) return;
-  if (!may) { libSay = 'ask'; drawLib(); return; }
-  libSay = ''; if (Date.now() - libAt > 4000 || !lib.items.some(x => x.handle)) await scanLib(run); else drawLib();
+  const run = ++libRun; await loadLib(); if (run !== libRun) return;
+  libSay = ''; drawLib(); if (!dirIds().length) return;
+  const got = []; for (const id of dirIds()) { if (await mayRead(id, ask)) got.push(id); if (run !== libRun) return; }   // the browser may ask about each folder in turn
+  libAsk = dirIds().filter(i => !got.includes(i)); if (!got.length) { drawLib(); return; }
+  if (Date.now() - libAt > 4000 || libGot !== got.join() || !lib.items.some(x => x.handle)) await scanLib(run, got); else drawLib();
   if (run === libRun) drawCovers(run);
 }
-async function scanLib(run) {
-  const found = []; let left = 50000; if (!lib.items.length) { libSay = 'look'; drawLib(); }
+async function scanLib(run, ids) {
+  const found = [], gone = []; let left = 50000; if (!lib.items.length) { libSay = 'look'; drawLib(); }
   const walk = async (d, path, depth) => {
     const subs = [], files = [];
-    try { for await (const h of d.values()) { if (--left < 0) break; const p = path ? path + '/' + h.name : h.name; if (h.kind === 'file') { if (/\.pdf$/i.test(h.name)) files.push([h, p]); } else if (!/^[.$]/.test(h.name) && !isHidden(p)) subs.push([h, p]); } } catch (e) { return; }
+    try { for await (const h of d.values()) { if (--left < 0) break; const p = path + '/' + h.name; if (h.kind === 'file') { if (/\.pdf$/i.test(h.name)) files.push([h, p]); } else if (!/^[.$]/.test(h.name) && !isHidden(p)) subs.push([h, p]); } } catch (e) { return; }
     for (let i = 0; i < files.length; i += 24) await Promise.all(files.slice(i, i + 24).map(async ([h, p]) => { try { const f = await h.getFile(); found.push({ key: 'fbanim:' + f.name + ':' + f.size, name: f.name, path: p, mod: f.lastModified, handle: h }); } catch (e) {} }));
     if (depth < 12) for (const [h, p] of subs) { if (run !== libRun) return; await walk(h, p, depth + 1); }
   };
-  await walk(ldir, '', 0); if (run !== libRun) return;
+  await Promise.all(ids.map(async id => {
+    try { for await (const h of dirs[id].values()) break; } catch (e) { gone.push(id); return; }   // unplugged, or its cloud app is not running
+    await walk(dirs[id], id + ':', 0);
+  }));
+  if (run !== libRun) return;
+  for (const x of lib.items) { const i = +idOf(x.path); if (dirs[i] && (gone.includes(i) || !ids.includes(i))) found.push(x); }   // could not look there this time, so keep what was known
   const now = Date.now(), seen = {};
-  for (const x of found) {   // new until it is opened, or for a week; nothing is new the first time round
-    const was = own(lib.seen, x.key) ? lib.seen[x.key] : lib.done ? now : 0; seen[x.key] = was && now - was < 7 * 864e5 ? was : 0;
+  for (const x of found) {   // new until it is opened, or for a week; nothing is new the first time a folder is looked through
+    const was = own(lib.seen, x.key) ? lib.seen[x.key] : lib.done.includes(+idOf(x.path)) ? now : 0; seen[x.key] = was && now - was < 7 * 864e5 ? was : 0;
   }
-  const sig = l => l.map(x => x.path + '|' + x.key).sort().join('\n'), same = lib.done && sig(lib.items) === sig(found);
-  lib = { items: found, seen, done: true }; libAt = now; libSay = '';
-  if (libDir && !found.some(x => inDir(upOf(x.path), libDir))) libDir = '';
+  const sig = l => l.map(x => x.path + '|' + x.key).sort().join('\n'), done = [...new Set([...lib.done, ...ids.filter(i => !gone.includes(i))])].filter(i => dirs[i]).sort(), same = lib.done.join() === done.join() && sig(lib.items) === sig(found);
+  lib = { items: found, seen, done }; libAt = now; libSay = ''; libGone = gone; libGot = ids.join();
+  if (/\//.test(libDir) && !found.some(x => inDir(upOf(x.path), libDir))) libDir = '';
   if (!same) { keepLib(); for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))) if (!own(seen, k.slice(COV.length))) await idbDo('readwrite', s => s.delete(k)); }
   if (run === libRun) drawLib();
 }
@@ -725,30 +781,39 @@ const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitiv
 const niceName = n => n.replace(/\.pdf$/i, '');
 function drawLib() {
   if (listTab !== 'lib') return;
-  const tree = $('libTree'), n = lib.items.length; $('tabLib').textContent = 'Library' + (n ? ' (' + n + ')' : '');
-  const count = new Map(); for (const x of lib.items) for (let d = upOf(x.path); d; d = upOf(d)) count.set(d, (count.get(d) || 0) + 1);
-  const order = p => p.split('/'), dirs = [...count.keys()].sort((a, b) => { const x = order(a), y = order(b); for (let i = 0; i < Math.min(x.length, y.length); i++) { const c = byName(x[i], y[i]); if (c) return c; } return x.length - y.length; });
-  const top = tree.scrollTop; tree.innerHTML = ''; tree.hidden = !dirs.length;
-  for (const d of ['', ...dirs]) {
+  const ids = dirIds(), multi = ids.length > 1, once = libOnce(), tree = $('libTree'), n = once.length; libTab(n);
+  const count = new Map(); if (multi) for (const i of ids) count.set(i + ':', 0); for (const x of lib.items) for (let d = upOf(x.path); d; d = upOf(d)) count.set(d, (count.get(d) || 0) + 1);
+  const isRoot = d => /^\d:$/.test(d), say1 = d => isRoot(d) ? dirName(+d[0]) : leaf(d);
+  const order = p => p.split('/'), list1 = [...count.keys()].filter(d => multi || !isRoot(d)).sort((a, b) => { const x = order(a), y = order(b); for (let i = 0; i < Math.min(x.length, y.length); i++) { const c = byName(x[i], y[i]); if (c) return c; } return x.length - y.length; });
+  const top = tree.scrollTop; tree.innerHTML = ''; tree.hidden = !list1.length;
+  for (const d of ['', ...list1]) {
     const r = document.createElement('div'), b = document.createElement('button'), t = document.createElement('span'), c = document.createElement('span'), on = d === (libQ ? '' : libDir);
-    r.className = 'lrow'; b.className = 'f' + (on ? ' on' : ''); b.setAttribute('aria-pressed', on); t.className = 't'; c.className = 'c';
-    b.innerHTML = FOLDER; b.style.paddingLeft = 12 + (d ? Math.min(5, d.split('/').length - 1) * 20 : 0) + 'px'; t.textContent = d ? leaf(d) : 'All PDFs'; b.title = d ? d.replace(/\//g, ' › ') : ''; c.textContent = d ? count.get(d) : n;
+    r.className = 'lrow' + (isRoot(d) ? ' root' : ''); b.className = 'f' + (on ? ' on' : ''); b.setAttribute('aria-pressed', on); t.className = 't'; c.className = 'c';
+    b.innerHTML = FOLDER; b.style.paddingLeft = 12 + (d ? Math.min(5, d.split('/').length - (multi ? 1 : 2)) * 20 : 0) + 'px'; t.textContent = d ? say1(d) : 'All PDFs'; b.title = d ? crumbs(d) : ''; c.textContent = d ? count.get(d) : n;
     b.append(t, c); b.onclick = () => { libDir = d; libQ = ''; $('libFind').value = ''; drawLib(); $('drop').scrollTop = 0; }; r.append(b);
-    if (d) {
+    if (d && !isRoot(d)) {
       const m = document.createElement('button'); m.className = 'm'; m.textContent = '⋯'; m.title = 'Hide this folder'; m.setAttribute('aria-label', 'Hide the folder ' + leaf(d));
       m.onclick = e => { const q = m.getBoundingClientRect(); hideAsk(d, q.right, q.top); }; r.oncontextmenu = e => { e.preventDefault(); hideAsk(d, e.clientX, e.clientY); }; r.append(m);
     }
     tree.append(r);
   }
   tree.scrollTop = top;
-  const q = libQ.toLowerCase(), list = lib.items.filter(x => q ? niceName(x.name).toLowerCase().includes(q) : !libDir || inDir(upOf(x.path), libDir));
+  const q = libQ.toLowerCase(), list = (q || !libDir ? once : lib.items).filter(x => q ? niceName(x.name).toLowerCase().includes(q) : !libDir || inDir(upOf(x.path), libDir));
   const when = x => Math.max(x.mod, lib.seen[x.key] || 0); list.sort($('libSort').value === 'az' ? (a, b) => byName(a.name, b.name) : (a, b) => when(b) - when(a) || byName(a.name, b.name));
-  $('libName').textContent = q ? 'Matches for “' + libQ + '”' : libDir ? leaf(libDir) : 'All PDFs'; $('libHead').hidden = !n; countLib(list, q);
+  $('libName').textContent = q ? 'Matches for “' + libQ + '”' : libDir ? say1(libDir) : 'All PDFs'; $('libHead').hidden = !n; countLib(list, q);
   const grid = $('libGrid'); if (libSee) libSee.disconnect(); grid.innerHTML = '';
-  const say = !ldir ? ['Choose the main folder you keep your PDFs in, and everything in it will appear here, sorted into your own folders.' + (nb.pf ? ' Last time it was called “' + nb.pf + '”.' : ''), 'Choose your PDF folder…', () => $('ldirBtn').click()]
-    : libSay === 'ask' ? ['The browser needs your permission to look in “' + ldir.name + '”' + (n ? ' for anything new.' : '.'), 'Look in my PDF folder', () => openLib(true)]
-    : libSay === 'look' ? ['Looking in “' + ldir.name + '”…'] : !n ? ['There are no PDFs in “' + ldir.name + '” yet. Save one there, or in a folder inside it, and it will appear here.'] : !list.length ? ['Nothing in your library has that in its name.'] : null;
-  if (say) { const d = document.createElement('div'); d.className = 'none'; if (n && libSay === 'ask') d.style.padding = '10px 20px'; d.textContent = say[0]; if (say[1]) { const b = document.createElement('button'); b.className = 'primary'; b.textContent = say[1]; b.onclick = say[2]; d.append(document.createElement('br'), b); } grid.append(d); }
+  const says = [], tell = (text, ...btns) => says.push([text, btns]), lost = lostDirs(), again = lost.map(i => ['Choose “' + dirName(i) + '”…', () => useFolder(i)]);
+  if (!ids.length && !lost.length) tell('Choose the main folder you keep your PDFs in, and everything in it will appear here, sorted into your own folders. You can add more folders in Settings.', ['Choose your PDF folder…', () => useFolder()]);
+  else if (lost.length) tell('LuxFolio used to look in ' + quoted(lost) + '. Choose ' + (lost.length > 1 ? 'them' : 'it') + ' again to see those PDFs here.', ...again);
+  if (libAsk.length) tell('The browser needs your permission to look in ' + quoted(libAsk) + (n ? ' for anything new.' : '.'), ['Look in ' + (libAsk.length > 1 ? 'my PDF folders' : '“' + dirName(libAsk[0]) + '”'), () => openLib(true)]);
+  if (libGone.length) tell(quoted(libGone) + ' can’t be reached just now. Check that the drive is connected, or that its cloud app is running.');
+  if (libSay === 'look') tell('Looking in ' + quoted(ids) + '…');
+  else if (ids.length && !n && !libAsk.length && !libGone.length) tell('There are no PDFs in ' + quoted(ids) + ' yet. Save one there, or in a folder inside it, and it will appear here.');
+  else if (n && !list.length) tell(q ? 'Nothing in your library has that in its name.' : 'There are no PDFs in this folder yet.');
+  for (const [text, btns] of says) {
+    const d = document.createElement('div'); d.className = 'none' + (n && list.length ? ' bar' : ''); d.textContent = text; if (btns.length) d.append(document.createElement('br'));
+    for (const [label, go] of btns) { const b = document.createElement('button'); b.className = 'primary'; b.textContent = label; b.onclick = go; d.append(b); } grid.append(d);
+  }
   libSee = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { libSee.unobserve(e.target); fillCard(e.target); } }, { root: $('drop'), rootMargin: '600px' });
   for (const x of list) { const c = libCard(x, q); grid.append(c); libSee.observe(c); }
 }
@@ -764,8 +829,8 @@ function libCard(x, q) {
   const i = q ? name.toLowerCase().indexOf(q) : -1;
   if (i >= 0) { const m = document.createElement('mark'); m.textContent = name.slice(i, i + q.length); nm.append(name.slice(0, i), m, name.slice(i + q.length)); } else nm.textContent = name;
   const bl = document.createElement('span'); bl.className = 'blank'; cov.append(bl); go.append(cov, nm);
-  if (q && upOf(x.path)) { const at = document.createElement('span'); at.className = 'at'; at.textContent = upOf(x.path).replace(/\//g, ' › '); go.append(at); }
-  go.onclick = () => { if (!priv && lib.seen[x.key]) { lib.seen[x.key] = 0; keepLib(); const t = card.querySelector('.new'); if (t) t.remove(); } openRecent({ key: x.key, name: x.name, title: name, pages: 0, path: x.path, handle: x.handle || null }); };
+  if (q && crumbs(upOf(x.path)) !== dirName(+idOf(x.path)) || q && several()) { const at = document.createElement('span'); at.className = 'at'; at.textContent = crumbs(upOf(x.path)); go.append(at); }
+  go.onclick = () => { if (!priv && lib.seen[x.key]) { lib.seen[x.key] = 0; keepLib(); const t = card.querySelector('.new'); if (t) t.remove(); } openRecent({ key: x.key, name: x.name, title: name, pages: 0, path: bare(x.path), handle: x.handle || null }); };
   st.innerHTML = STAR; paintStar(st, favKeys.has(x.key), name); st.onclick = () => starLib(x, name);
   card.append(go, st); if (lib.seen[x.key]) { const t = document.createElement('span'); t.className = 'new'; t.textContent = 'New'; card.append(t); }
   return card;
@@ -778,11 +843,11 @@ async function starLib(x, name) {
     favKeys.add(x.key); markFav(); paintStars(x.key);
     const old = await idbDo('readonly', s => s.get(RECENT + x.key)); let rec = old;
     if (!rec) {
-      if (!x.handle && await mayRead(true)) x.handle = await byPath(x);
+      if (!x.handle && await mayRead(+idOf(x.path), true)) x.handle = await byPath(x);
       if (!x.handle) throw new Error('no file');
-      const d = await coverOf(await x.handle.getFile(), 760, 960, .8); rec = { key: x.key, name: x.name, title: d.title || name, pages: d.pages, cover: d.cover, path: x.path, handle: x.handle };
+      const d = await coverOf(await x.handle.getFile(), 760, 960, .8); rec = { key: x.key, name: x.name, title: d.title || name, pages: d.pages, cover: d.cover, path: bare(x.path), handle: x.handle };
     }
-    if (favKeys.has(x.key)) { await setFav({ ...rec, path: x.path }, true); toast('Added to favourites'); }
+    if (favKeys.has(x.key)) { await setFav({ ...rec, path: bare(x.path) }, true); toast('Added to favourites'); }
   } catch (e) { console.warn(e); if (on) favKeys.delete(x.key); markFav(); paintStars(x.key); toast('Could not change your favourites'); }
 }
 // Read only the parts of the file needed for page one, so big magazines do not have to be loaded whole.
@@ -814,7 +879,7 @@ async function fillCard(card) {
 // One at a time, those on screen first, and only while the library is showing.
 async function drawCovers(run) {
   const have = new Set((await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))).map(k => k.slice(COV.length)));
-  const todo = new Map(); for (const x of lib.items) if (x.handle && !have.has(x.key) && !libTried.has(x.key)) todo.set(x.key, x);
+  const todo = new Map(); for (const x of libOnce()) if (x.handle && !have.has(x.key) && !libTried.has(x.key)) todo.set(x.key, x);
   while (todo.size && run === libRun) {
     if (covered || document.hidden) { await new Promise(r => setTimeout(r, 400)); continue; }
     let x = null; while (!x && libWant.length) x = todo.get(libWant.shift()); if (!x) x = todo.values().next().value;
@@ -834,24 +899,24 @@ function hideAsk(d, x, y) {
   $('libHideHd').textContent = 'Hide “' + leaf(d) + '”?'; el.style.left = Math.max(10, Math.min(innerWidth - el.offsetWidth - 10, x)) + 'px'; el.style.top = Math.max(10, Math.min(innerHeight - el.offsetHeight - 10, y)) + 'px'; $('libHideYes').focus();
 }
 async function hideFolder(d) {
-  setHidden([...hidden.list.filter(h => !inDir(h, d)), d]);
+  setHidden([...hidden.list.filter(h => !inDir(full(h), d)), bare(d)]);
   const gone = lib.items.filter(x => isHidden(x.path)); lib.items = lib.items.filter(x => !isHidden(x.path)); const stay = new Set(lib.items.map(x => x.key));
-  if (inDir(libDir, d)) libDir = ''; hideAsk('');
+  if (libDir && inDir(libDir, d)) libDir = ''; hideAsk('');
   for (const x of gone) if (!stay.has(x.key)) { delete lib.seen[x.key]; libTried.delete(x.key); }
   drawLib(); await keepLib(); for (const x of gone) if (!stay.has(x.key)) await idbDo('readwrite', s => s.delete(COV + x.key)).catch(() => {});
 }
 async function showFolder(d) {
-  setHidden(hidden.list.filter(h => h !== d)); lib.done = false; libAt = 0;   // what was in it is not new
+  setHidden(hidden.list.filter(h => h !== d)); lib.done = lib.done.filter(i => i !== +idOf(d)); libAt = 0;   // what was in it is not new
   const was = { ...lib.seen }; if (listTab === 'lib') await openLib(true); for (const k of Object.keys(was)) if (own(lib.seen, k)) lib.seen[k] = was[k]; toast('“' + leaf(d) + '” is back in your library');
 }
 function sayHidden() {
   const n = hidden.list.length, box = $('hidList'); $('hidBox').hidden = !n; $('hidSay').textContent = n === 1 ? '1 hidden folder' : n + ' hidden folders'; box.innerHTML = '';
-  for (const d of hidden.list) { const r = document.createElement('div'), s = document.createElement('span'), b = document.createElement('button'); r.className = 'hidrow'; s.textContent = d.replace(/\//g, ' › '); b.textContent = 'Show again'; b.setAttribute('aria-label', 'Show ' + leaf(d) + ' again'); b.onclick = () => showFolder(d).catch(console.error); r.append(s, b); box.append(r); }
+  for (const d of hidden.list) { const r = document.createElement('div'), s = document.createElement('span'), b = document.createElement('button'); r.className = 'hidrow'; s.textContent = crumbs(d); b.textContent = 'Show again'; b.setAttribute('aria-label', 'Show ' + leaf(d) + ' again'); b.onclick = () => showFolder(d).catch(console.error); r.append(s, b); box.append(r); }
 }
 async function chooseFile(rec) {
   findAgain = rec && rec.key ? rec : null; if (!findAgain) goAfter = null;
   if (window.showOpenFilePicker) {   // lets the browser remember where the file is, without copying it
-    try { const [h] = await showOpenFilePicker({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }], ...(ldir ? { startIn: ldir } : {}) }); await openFile(await h.getFile(), h); return; }
+    try { const [h] = await showOpenFilePicker({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }], ...(dirIds().length ? { startIn: dirs[dirIds()[0]] } : {}) }); await openFile(await h.getFile(), h); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
   $('fileInput').click();
@@ -863,8 +928,8 @@ function showLibrary(on) { document.body.classList.toggle('library', !!on && (!s
 // With no file, everything simply waits in p, in this browser. The file is plain text that also runs as a tiny script,
 // because that is the only way a page opened from disk may read a file beside it without asking.
 const NOTES = 'fbanim:notes', NDIR = 'notes|dir', NFILE = 'LuxFolio notes.txt', NVAR = 'LUXFOLIO_NOTES';
-// b notes which PDFs were in the file's lists last time, so that "added here" and "removed there" can be told apart. pf is the PDF folder's name.
-let nb = { i: '', c: {}, p: {}, b: {}, pf: '' }, ndir = null, beside = false, nproblem = '', noteAsked = false, nq = Promise.resolve();
+// b notes which PDFs were in the file's lists last time, so that "added here" and "removed there" can be told apart. 
+let nb = { i: '', c: {}, p: {}, b: {} }, ndir = null, beside = false, nproblem = '', noteAsked = false, nq = Promise.resolve();
 const nid = (k, n) => k + '\n' + n, own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isPic = s => typeof s === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(s);
 const pageNote = (t, at, im) => isPic(im) ? { t, at, im } : { t, at };   // im is a small picture of the page
@@ -936,11 +1001,12 @@ async function localLib() {
 }
 // l here, g in the file, b whether the file had it last time
 function mergeLib(L, G, B) {
+  const at = e => e && e.path && folders.s[idOf(e.path)] ? e.path : '';   // a place in a folder that has been removed means nothing now
   const out = {}, pick = (l, g, b) => l && g ? Math.max(l, g) : (l || g) && !b ? l || g : 0;
   for (const k of [...new Set([...Object.keys(L), ...Object.keys(G)])].sort()) {
     const l = L[k], g = G[k], b = own(B, k) ? B[k] : '', q = l || g;
     const r = pick(l && l.r, g && g.r, b.includes('r')), f = pick(l && l.f, g && g.f, b.includes('f')), t = pick(l && l.t, g && g.t, b.includes('t'));
-    out[k] = entry({ ...q, path: q.path || (g && g.path) || '', cover: q.cover || (g && g.cover) || '' }, r, f, t ? (l && l.t === t ? l.n : g.n) : 0, t);
+    out[k] = entry({ ...q, path: at(q) || at(g), cover: q.cover || (g && g.cover) || '' }, r, f, t ? (l && l.t === t ? l.n : g.n) : 0, t);
   }
   Object.values(out).filter(e => e.r).sort((x, y) => y.r - x.r).slice(9).forEach(e => { e.r = 0; });
   for (const k of Object.keys(out)) if (!out[k].r && !out[k].f) delete out[k];
@@ -966,7 +1032,7 @@ function listText(lib) {
   let s = '';
   for (const [m, head] of [['f', 'Favourites'], ['r', 'Recent']]) {
     const all = Object.values(lib).filter(e => e[m]).sort((a, b) => b[m] - a[m]); if (!all.length) continue;
-    s += head + '\n' + '-'.repeat(head.length) + '\n' + all.map(e => (e.title + ' (' + (e.path || e.name) + ')').replace(/[\r\n\u2028\u2029]+/g, ' ')).join('\n') + '\n\n';
+    s += head + '\n' + '-'.repeat(head.length) + '\n' + all.map(e => (e.title + ' (' + (e.path ? crumbs(e.path) : e.name) + ')').replace(/[\r\n\u2028\u2029]+/g, ' ')).join('\n') + '\n\n';
   }
   return s;
 }
@@ -980,13 +1046,14 @@ function notesText(docs) {
   return s;
 }
 const writeFile = (docs, lib) => '// LuxFolio favourites, recents, bookmarks and notes. Read or copy this file as you like, but make changes in LuxFolio.\n//\n'
-  + (listText(lib) + notesText(docs)).split('\n').map(l => ('// ' + l).trimEnd()).join('\n') + '\n' + NVAR + '=(' + JSON.stringify({ v: 2, i: nb.i, docs, pf: ldir ? ldir.name : nb.pf, lib, hid: hidden }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ');\n';
+  + (listText(lib) + notesText(docs)).split('\n').map(l => ('// ' + l).trimEnd()).join('\n') + '\n' + NVAR + '=(' + JSON.stringify({ v: 2, i: nb.i, docs, pf: (folders.s[1] || {}).n || '', fl: folders, lib, hid: hidden }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ');\n';
+const fileFolders = d => d.fl ? tidyFolders(d.fl) : tidyFolders({ at: 1, s: { 1: { n: d.pf } } });   // pf alone is from before there could be several
 function readFileText(text) {
   if (!text.trim()) return null;
   const a = text.lastIndexOf('\n' + NVAR + '=('), b = text.lastIndexOf(');');
   if (a < 0 || b < a) throw new Error('not a notes file');
   const d = JSON.parse(text.slice(a + NVAR.length + 3, b));
-  return { i: String(d.i || ''), docs: tidyDocs(d.docs), pf: typeof d.pf === 'string' ? d.pf : '', lib: d.lib ? tidyLib(d.lib) : null, hid: tidyHidden(d.hid) };   // lib is missing if an older LuxFolio wrote the file
+  return { i: String(d.i || ''), docs: tidyDocs(d.docs), fl: fileFolders(d), lib: d.lib ? tidyLib(d.lib) : null, hid: tidyHidden(d.hid) };   // lib is missing if an older LuxFolio wrote the file
 }
 async function mayWrite(ask) {
   const m = { mode: 'readwrite' };
@@ -1011,9 +1078,10 @@ function syncNotes(ask, wipeNotes) {
     if (got && got.i) nb.i = got.i; else if (!nb.i) nb.i = Math.random().toString(36).slice(2, 12);
     const docs = wipeNotes ? {} : mergeNotes(got ? got.docs : nb.c, sent);   // a file that has gone missing is made again from our copy
     if (got && got.hid.at > hidden.at) { keepHidden(got.hid); libAt = 0; }
+    if (got && got.fl.at > folders.at) keepFolders(got.fl);
     const L = await localLib(), G = got && got.lib, M = mergeLib(L, G || {}, G ? nb.b : {});
-    if (!got || !G || wipeNotes || Object.keys(sent).length || (ldir && ldir.name !== got.pf) || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G)) await saveTo(ndir, docs, M);
-    nb.b = marksOf(M); nb.pf = ldir ? ldir.name : got && got.pf || nb.pf; if (seen === listsN) listsWait = false;
+    if (!got || !G || wipeNotes || Object.keys(sent).length || folders.at > got.fl.at || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G)) await saveTo(ndir, docs, M);
+    nb.b = marksOf(M); if (seen === listsN) listsWait = false;
     if (await applyLib(M, L)) showRecents();
     nb.c = docs; for (const id of Object.keys(sent)) if (nb.p[id] === sent[id]) delete nb.p[id];
     nproblem = ''; keepNotes();
@@ -1030,18 +1098,21 @@ function loadBeside() {
     const d = window[NVAR]; delete window[NVAR];
     if (!d || typeof d !== 'object' || !d.i || (nb.i && nb.i !== String(d.i))) return;   // none there, or not the file in use
     beside = true; nb.i = String(d.i); nb.c = tidyDocs(d.docs);
+    const f = fileFolders(d); if (f.at > folders.at) keepFolders(f);
     if (d.lib) {   // take in what is new in the file; what is new here waits until the file can be written
       const L = await localLib(), G = tidyLib(d.lib); if (await applyLib(mergeLib(L, G, nb.b), L)) showRecents();
-      nb.b = marksOf(G); if (typeof d.pf === 'string') nb.pf = d.pf; const h = tidyHidden(d.hid); if (h.at > hidden.at) keepHidden(h);
+      nb.b = marksOf(G); const h = tidyHidden(d.hid); if (h.at > hidden.at) keepHidden(h);
     }
     keepNotes();
   });
 }
 async function startNotes() {
-  try { const d = JSON.parse(localStorage.getItem(NOTES)); if (d && d.p) nb = { i: String(d.i || ''), c: tidyDocs(d.c), p: d.p, b: d.b || {}, pf: String(d.pf || '') }; } catch (e) {}
+  try { const d = JSON.parse(localStorage.getItem(NOTES)); if (d && d.p) nb = { i: String(d.i || ''), c: tidyDocs(d.c), p: d.p, b: d.b || {} }; } catch (e) {}
   nq = nq.then(async () => {
-    try { ndir = await idbDo('readonly', s => s.get(NDIR)) || null; ldir = await idbDo('readonly', s => s.get(LDIR)) || null; } catch (e) {}
+    try { ndir = await idbDo('readonly', s => s.get(NDIR)) || null; for (let i = 1; i <= DIRMAX; i++) { const d = await idbDo('readonly', s => s.get(dirKey(i))); if (d) dirs[i] = d; } } catch (e) {}
     await loadBeside().catch(console.error);
+    for (const i of dirIds()) if (!folders.s[i]) keepFolders({ at: folders.at || 1, s: { ...folders.s, [i]: { n: dirs[i].name, l: '' } } });
+    await loadLib(); showRecents();
   });
   await nq; showNotes(); showFix(); return syncNotes(false);
 }
@@ -2002,7 +2073,7 @@ $('favBtn').onclick = toggleDocFav;
 $('tabRecent').onclick = () => setTab('recent');
 $('tabFav').onclick = () => setTab('fav');
 $('tabLib').onclick = () => setTab('lib');
-$('libFind').oninput = e => { libQ = e.target.value.trim(); if (libQ) libDir = ''; drawLib(); };
+$('libFind').oninput = e => { libQ = e.target.value.trim(); if (libQ) libDir = ''; if (listTab !== 'lib') { listTab = 'lib'; showRecents(); openLib(false); } else drawLib(); };   // searching from Recent or Favourites goes to the library
 $('libFind').onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { if (e.target.value) { e.preventDefault(); e.target.value = libQ = ''; drawLib(); } else e.target.blur(); } };
 $('libSort').value = pref('libSort', 'new') === 'az' ? 'az' : 'new'; $('libSort').onchange = e => { setPref('libSort', e.target.value); drawLib(); };
 $('libHideNo').onclick = () => hideAsk(''); $('libHideYes').onclick = () => hideFolder(hideDir).catch(console.error);
@@ -2043,7 +2114,7 @@ $('clearBtn').onclick = $('clearLink').onclick = askClear;
 $('clrCancel').onclick = () => $('clearDlg').close();
 for (const c of ['clrHist', 'clrFav', 'clrNotes', 'clrLib', 'clrWork', 'clrPrefs']) $(c).onchange = () => { $('clrGo').disabled = !($('clrHist').checked || $('clrFav').checked || $('clrNotes').checked || $('clrLib').checked || $('clrWork').checked || $('clrPrefs').checked); };
 $('clrGo').onclick = async () => {
-  const h = $('clrHist').checked, f = $('clrFav').checked, w = $('clrWork').checked, p = $('clrPrefs').checked, nt = $('clrNotes').checked, lc = $('clrLib').checked, hid = p && hidden.list.length > 0; let left = false;
+  const h = $('clrHist').checked, f = $('clrFav').checked, w = $('clrWork').checked, p = $('clrPrefs').checked, nt = $('clrNotes').checked, lc = $('clrLib').checked, hid = p && (hidden.list.length > 0 || Object.keys(folders.s).length > 0); let left = false;
   $('clrGo').disabled = true;
   try {
     if (nt || f || h || hid) left = !await reachFile();   // first, while the click still counts as permission
@@ -2051,12 +2122,12 @@ $('clrGo').onclick = async () => {
       if (f) await clearFavourites();
       if (h) await clearHistory();
       if (nt) await clearNotes();
-      if (hid) keepHidden({ at: Date.now(), list: [] });
+      if (hid) { keepHidden({ at: Date.now(), list: [] }); keepFolders({ at: Date.now(), s: {} }); }
       if ((f || h || hid) && nb.i) { listsChanged(); await syncNotes(false); if (nproblem) throw new Error('could not update the file'); }
     }
-    if (lc || p) { await clearLib(); libLoaded = true; }
+    if (lc || p) { await clearLib(); libLoaded = Promise.resolve(); }
     if (w) await clearWork();
-    if (p && !(left && hid)) { for (const k of PREFS) localStorage.removeItem(k); ldir = null; await idbDo('readwrite', s => s.delete(LDIR)); await idbDo('readwrite', s => s.delete(GKEY)); }
+    if (p && !(left && hid)) { for (const k of PREFS) localStorage.removeItem(k); for (const i of dirIds()) { delete dirs[i]; await idbDo('readwrite', s => s.delete(dirKey(i))); } await idbDo('readwrite', s => s.delete(GKEY)); }
   } catch (e) { console.error(e); $('clearDlg').close(); toast('Some of it could not be cleared. Please try again.'); return; }
   $('clearDlg').close();
   if (left) { toast((w || lc || (p && !hid) ? 'Only the rest was cleared. ' : 'Nothing was cleared. ') + 'Your LuxFolio file could not be reached, so its contents are still there.'); if (w || p) setTimeout(() => location.reload(), 2600); return; }

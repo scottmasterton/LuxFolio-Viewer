@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0 – 18 December 2026
+
+- Up to three PDF folders, such as one on the PC, one in OneDrive and one in Google Drive, each with a name of your choice; the same PDF in two of them is shown once
+- A folder that can't be reached, such as an unplugged drive, no longer loses its covers
+- Recent, Favourites and Library share one heading, and the library search box is on all three
+
 ## 1.6.0 – 18 December 2026
 
 - Library: a third tab showing every PDF in your PDF folder, sorted into your own subfolders, with search by name, stars, and a New tag on recent additions

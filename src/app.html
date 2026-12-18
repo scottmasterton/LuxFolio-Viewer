@@ -51,9 +51,9 @@
         <div id="libMain"><div id="libHead"><b id="libName"></b><span id="libCount" role="status"></span><label id="libSortL">Sorted by <select id="libSort"><option value="new">newest first</option><option value="az">name</option></select></label></div><div id="libGrid"></div></div>
       </div>
     </div>
-    <div id="libHide" role="dialog" aria-labelledby="libHideHd" hidden><b id="libHideHd"></b><p>Its covers and names won't show in the library or in searches. The folder on your PC doesn't change. You can bring it back in Settings.</p><div class="end"><button id="libHideNo">Cancel</button><button id="libHideYes" class="primary">Hide folder</button></div></div>
+    <div id="libHide" role="dialog" aria-labelledby="libHideHd" hidden><b id="libHideHd"></b><p>Its covers and names won't show in the library or in searches. The folder itself doesn't change. You can bring it back in Settings.</p><div class="end"><button id="libHideNo">Cancel</button><button id="libHideYes" class="primary">Hide folder</button></div></div>
     <button id="libClose" title="Back to reading (Esc)">× Back to reading</button>
-    <div class="hint">← → turn pages · Home / End covers · C contents · T thumbnails · S search · V favourite · B bookmark · N notes · Z zoom · P auto-play · F full screen<br>
+    <div class="hint">You can also drop a PDF anywhere on this page.<br>← → turn pages · Home / End covers · C contents · T thumbnails · S search · V favourite · B bookmark · N notes · Z zoom · P auto-play · F full screen<br>
       Everything else is under ⚙ Settings.</div>
   </div>
   <div id="progress"><div id="progressText">Loading…</div><div class="barOuter"><div class="barInner" id="progressBar"></div></div></div>
@@ -153,7 +153,7 @@
   </div>
   <div class="edit-only">
     <h4>Folders</h4>
-    <div class="fold"><b>Your PDF folder</b><small id="ldirSay"></small><button id="ldirBtn" class="wide"></button><details id="hidBox" hidden><summary id="hidSay"></summary><div id="hidList"></div></details></div>
+    <div class="fold"><b id="ldirHd">Your PDF folders</b><small id="ldirSay"></small><div id="dirList"></div><datalist id="dirNames"><option value="On this PC"><option value="OneDrive"><option value="Google Drive"></datalist><button id="ldirBtn" class="wide"></button><details id="hidBox" hidden><summary id="hidSay"></summary><div id="hidList"></div></details></div>
     <div class="fold"><b>Keep my lists and notes safe</b><small id="ndirSay"></small><button id="ndirBtn" class="wide"></button></div>
     <h4>Guide</h4>
     <div class="fold"><small id="guideSay"></small><button id="guidePick" class="wide">Use another PDF…</button><button id="guideOwn" class="wide">Use the LuxFolio guide</button></div>
@@ -170,7 +170,7 @@
   <label><input type="checkbox" id="clrNotes"> <span>Bookmarks and notes<span id="clrNotesN"></span><small id="clrNotesSay"></small></span></label>
   <label id="clrLibRow"><input type="checkbox" id="clrLib"> <span>Library covers<small>The covers and names LuxFolio keeps for the PDFs in your folder. They are made again when you next open the Library.</small></span></label>
   <label><input type="checkbox" id="clrWork"> <span>Animations, videos and slideshows<small>Everything you've set up for your PDFs in this browser, along with the names of those PDFs. Includes older versions of the viewer. This can't be undone.</small></span></label>
-  <label><input type="checkbox" id="clrPrefs"> <span>Viewer preferences<small>Style, finish, sound and auto-play go back to normal, and your PDF folder, hidden folders and Guide choice are forgotten.</small></span></label>
+  <label><input type="checkbox" id="clrPrefs"> <span>Viewer preferences<small>Style, finish, sound and auto-play go back to normal, and your PDF folders, hidden folders and Guide choice are forgotten.</small></span></label>
   <p id="clrFileSay" hidden></p>
   <p>Searches are never saved. Your PDF files are not touched.</p>
   <div class="end"><button id="clrCancel">Cancel</button><button id="clrGo" class="primary">Clear</button></div>
