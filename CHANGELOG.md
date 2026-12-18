@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0 – 18 December 2026
+
+- Light theme in a neutral grey, switched with the sun or moon at the top right (L)
+- Guide button at the bottom right: opens an eight-page guide, or a PDF you choose, over whatever you are reading. H opens it too, and H goes back
+
 ## 1.4.0 – 18 December 2026
 
 - A small picture of the page beside each bookmark and note

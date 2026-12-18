@@ -6,6 +6,7 @@
 
 Needs Python 3.8 or newer and nothing else.
 """
+import base64
 import re
 import sys
 from pathlib import Path
@@ -31,6 +32,7 @@ def read(name):
 def build():
     page = read("src/app.html")
     parts = {key: read(name) for key, name in PARTS.items()}
+    parts["GUIDE"] = base64.b64encode((ROOT / "src/guide.pdf").read_bytes()).decode("ascii")
     parts["VERSION"] = read("VERSION").strip()
     found = re.findall(r"\{\{([A-Z_]+)\}\}", page)
     if sorted(found) != sorted(parts):

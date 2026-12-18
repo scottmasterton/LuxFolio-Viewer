@@ -24,6 +24,8 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 - Pictures that slide into place, and pictures you can swap for a video or slideshow
 - Recent magazines and favourites, reopened at the page you left
 - Page bookmarks and notes with a picture of each page, for this PDF or all of them, kept in the browser or in a file you can back up
+- Light and dark themes
+- A built-in guide, shown over whatever you are reading. Settings can point the Guide button at another PDF
 - Private reading, which remembers nothing about the PDFs you open
 - Saves a shareable copy: one HTML file with the PDF built in
 
@@ -38,6 +40,8 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 | P | Auto-play |
 | M, G | Magazine or book, glossy or matte |
 | F | Full screen |
+| L | Light or dark |
+| H | Show the guide, and go back |
 | O | Open another PDF |
 
 ## Privacy
@@ -66,6 +70,7 @@ Edit the files in `src`, then run `python build.py`, or double-click `build.bat`
 | `src/app.html` | The page: opening screen, toolbar, Settings |
 | `src/style.css` | Colours and layout |
 | `src/app.js` | How it all works |
+| `src/guide.html`, `src/guide.pdf` | The built-in guide. After changing the HTML, print it to `guide.pdf` from Chrome or Edge with background graphics on |
 | `vendor/` | PDF.js and StPageFlip, unmodified |
 | `dist/` | The finished viewer. Don't edit this by hand |
 | `VERSION` | The number shown at the bottom of Settings |

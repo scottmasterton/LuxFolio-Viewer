@@ -7,12 +7,14 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgcng9IjIwIiBmaWxsPSIjMmIyMjFjIi8+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTAgMTEuNSkgc2NhbGUoLjgpIj48bWFzayBpZD0ibSIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMCIgeT0iMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiPjxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik0wIDBIMTAwVjEwMEgwWiIvPjxwYXRoIGQ9Ik01MiA4NlYzNkM1NiAyMSA2NyAxMSA4MyA4VjU2QzY4IDYwIDU3IDY5IDUyIDg2WiIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L21hc2s+PHBhdGggZmlsbD0iI2VmZTZkYyIgZD0iTTQ4IDg2QzM4IDc3IDIzIDc0IDYgNzdWMjdDMjMgMjQgMzggMjcgNDggMzZaIi8+PHBhdGggZmlsbD0iI2I4YTk5NCIgbWFzaz0idXJsKCNtKSIgZD0iTTUyIDg2QzYyIDc3IDc3IDc0IDk0IDc3VjI3QzgwIDI1IDY2IDI3IDU2IDMzTDUyIDYwWiIvPjxwYXRoIGZpbGw9IiNkOWEzNWIiIGQ9Ik01MiA4NlYzNkM1NiAyMSA2NyAxMSA4MyA4VjU2QzY4IDYwIDU3IDY5IDUyIDg2WiIvPjwvZz48L3N2Zz4=">
 <style>
 {{STYLE}}</style>
+<script>try { if (localStorage.getItem('fbanim:theme') === 'light') document.documentElement.classList.add('light'); } catch (e) {}</script>
 </head>
 <body>
 <header>
   <svg aria-hidden="true" width="27" height="24" viewBox="5 7 90 80" style="flex:none"><mask id="lfTop" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><path fill="#fff" d="M0 0H100V100H0Z"/><path d="M52 86V36C56 21 67 11 83 8V56C68 60 57 69 52 86Z" stroke="#000" stroke-width="4" stroke-linejoin="round"/></mask><path fill="#efe6dc" d="M48 86C38 77 23 74 6 77V27C23 24 38 27 48 36Z"/><path fill="#b8a994" mask="url(#lfTop)" d="M52 86C62 77 77 74 94 77V27C80 25 66 27 56 33L52 60Z"/><path fill="#d9a35b" d="M52 86V36C56 21 67 11 83 8V56C68 60 57 69 52 86Z"/></svg><span class="title" id="title">LuxFolio Viewer</span>
   <span id="docMeta"></span>
   <span id="privTag" title="Nothing about this PDF is being remembered" hidden><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5.5 0 9 5 10 7a16 16 0 0 1-3 3.8M6.5 6.6C4 8.2 2.5 10.8 2 12c1 2 4.5 7 10 7 1.9 0 3.6-.6 5-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg> Private reading</span>
+  <button id="themeBtn"><svg class="sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3 7 7M17 17l1.7 1.7M5.3 18.7 7 17M17 7l1.7-1.7"/></svg><svg class="moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.3 8.3 0 1 1 9.8 4a6.6 6.6 0 0 0 10.2 10.2z"/></svg></button>
 </header>
 
 <div id="main">
@@ -100,10 +102,11 @@
 </div>
 
 <footer>
-  <div class="grp needsBook edit-only"><button id="openBtn" title="Open a PDF or a recent magazine (O)">📂 Open</button></div>
+  <div class="grp needsBook edit-only covok"><button id="openBtn" title="Open a PDF or a recent magazine (O)">📂 Open</button></div>
   <input type="file" id="fileInput" accept="application/pdf,.pdf">
   <input type="file" id="settingsInput" accept="application/json,.json">
   <input type="file" id="videoInput" accept="video/mp4,video/webm,video/quicktime,video/*">
+  <input type="file" id="guideInput" accept="application/pdf,.pdf">
   <input type="file" id="slidesInput" accept="image/*" multiple>
   <div class="grp needsBook">
     <button id="tocBtn" title="Show table of contents (C)" aria-label="Table of contents" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><rect x="1" y="2" width="3" height="3" rx=".8"/><rect x="6" y="2" width="11" height="3" rx=".8"/><rect x="1" y="7.5" width="3" height="3" rx=".8"/><rect x="6" y="7.5" width="11" height="3" rx=".8"/><rect x="1" y="13" width="3" height="3" rx=".8"/><rect x="6" y="13" width="11" height="3" rx=".8"/></svg></button>
@@ -126,6 +129,7 @@
     <button id="fsBtn" title="Full screen (F)" aria-label="Full screen"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5v-4h4M11.5 2.5h4v4M15.5 11.5v4h-4M6.5 15.5h-4v-4"/></svg></button>
   </div>
   <div class="grp"><button id="menuBtn" title="Settings" aria-haspopup="true" aria-expanded="false">⚙ Settings</button></div>
+  <div class="grp edit-only covok" id="guideGrp"><button id="guideBtn" title="How to use LuxFolio">Guide</button></div>
 </footer>
 <div id="menu" role="dialog" aria-label="Settings" hidden>
   <h4>Look</h4>
@@ -145,6 +149,8 @@
     <h4>Folders</h4>
     <div class="fold"><b>Your PDF folder</b><small id="ldirSay"></small><button id="ldirBtn" class="wide"></button></div>
     <div class="fold"><b>Keep my lists and notes safe</b><small id="ndirSay"></small><button id="ndirBtn" class="wide"></button></div>
+    <h4>Guide</h4>
+    <div class="fold"><small id="guideSay"></small><button id="guidePick" class="wide">Use another PDF…</button><button id="guideOwn" class="wide">Use the LuxFolio guide</button></div>
     <h4>Privacy</h4>
     <label class="opt"><input type="checkbox" id="rememberOn"> <span>Remember recent magazines and my place<br><small style="color:var(--muted)">Turning this off clears them too. Favourites and notes stay.</small></span></label>
     <button id="clearBtn" class="wide">🧹 Clear saved details…</button>
@@ -157,7 +163,7 @@
   <label><input type="checkbox" id="clrFav"> <span>Favourites<span id="clrFavN"></span><small>Every star, with its cover, file name and page.</small></span></label>
   <label><input type="checkbox" id="clrNotes"> <span>Bookmarks and notes<span id="clrNotesN"></span><small id="clrNotesSay"></small></span></label>
   <label><input type="checkbox" id="clrWork"> <span>Animations, videos and slideshows<small>Everything you've set up for your PDFs in this browser, along with the names of those PDFs. Includes older versions of the viewer. This can't be undone.</small></span></label>
-  <label><input type="checkbox" id="clrPrefs"> <span>Viewer preferences<small>Style, finish, sound and auto-play go back to normal, and your PDF folder is forgotten.</small></span></label>
+  <label><input type="checkbox" id="clrPrefs"> <span>Viewer preferences<small>Style, finish, sound and auto-play go back to normal, and your PDF folder and Guide choice are forgotten.</small></span></label>
   <p id="clrFileSay" hidden></p>
   <p>Searches are never saved. Your PDF files are not touched.</p>
   <div class="end"><button id="clrCancel">Cancel</button><button id="clrGo" class="primary">Clear</button></div>
@@ -173,6 +179,7 @@
 <div id="toast"></div>
 <script>{{PDFJS}}</script>
 <script>{{PAGEFLIP}}</script>
+<script id="guidepdf" type="text/plain">{{GUIDE}}</script>
 <script id="pdfworker" type="text/x-worker">{{PDFJS_WORKER}}</script>
 <script>{{APP_JS}}</script>
 </body>

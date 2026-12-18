@@ -3,3 +3,4 @@
 vendor/* -text linguist-vendored
 dist/* -text linguist-generated
 *.png binary
+*.pdf binary

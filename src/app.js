@@ -9,7 +9,7 @@ const SOURCE = (() => {
   for (const c of [...d.children]) if (!/^(HEAD|BODY)$/.test(c.tagName)) c.remove();
   const body = d.querySelector('body'); for (const a of [...body.attributes]) body.removeAttribute(a.name);
   let css = 0;
-  for (const c of [...d.querySelector('head').children]) if (!(/^(META|TITLE)$/.test(c.tagName) || (c.tagName === 'LINK' && c.rel === 'icon' && c.href.startsWith('data:image/svg+xml')) || (c.tagName === 'STYLE' && c.textContent.includes('--accent: #d9a35b') && !css++))) c.remove();
+  for (const c of [...d.querySelector('head').children]) if (!(/^(META|TITLE)$/.test(c.tagName) || (c.tagName === 'LINK' && c.rel === 'icon' && c.href.startsWith('data:image/svg+xml')) || (c.tagName === 'STYLE' && c.textContent.includes('color-scheme: dark') && !css++))) c.remove();
   for (const c of [...body.children]) if (!(ours.test(c.id) || /^(HEADER|FOOTER)$/.test(c.tagName) || (c.tagName === 'SCRIPT' && !c.src && !c.id && !c.attributes.length))) c.remove();
   return '<!DOCTYPE html>\n' + d.outerHTML;
 })();
@@ -23,6 +23,7 @@ const EFFECTS = { auto: 'Slide in from nearest edge', left: 'Slide in from left'
 const MIN_AREA = 0.012, MAX_AREA = 0.9;   // a "picture" covers 1.2%–90% of the page
 
 let pdf = null, pdfBytes = null, fileName = '', storeKey = '', docTitle = '';
+let cover = false;   // true only inside the Guide, which is a second, separate LuxFolio that records nothing
 let shared = false, pageAspect = 0.707, pageW = 0, pageH = 0;
 let flip = null, book = [], renderGen = 0;
 let settings = defaults();
@@ -196,7 +197,7 @@ async function openBytes(bytes, name, sKey) {
     if (t && !/^untitled$/i.test(t)) docTitle = t; } catch (e) {}
   docPriv = priv && !shared; document.body.classList.toggle('private', docPriv); $('privTag').hidden = !docPriv;
   if (docPriv) { if (editMode) toggleEdit(true); if (side === 'notes') showSide('', false); }
-  $('title').textContent = docTitle; document.title = docPriv ? 'LuxFolio Viewer' : docTitle + ' – LuxFolio Viewer';   // the browser's own history keeps page titles
+  $('title').textContent = docTitle; setTitle(docPriv ? 'LuxFolio Viewer' : docTitle + ' – LuxFolio Viewer');   // the browser's own history keeps page titles
   showProgress('Preparing pages…', 0.7);
   if (sKey) { storeKey = sKey; settings = load(); }
   $('animOn').checked = settings.enabled;
@@ -428,7 +429,7 @@ function drawHits(P, bi) {
 
 // ---------- history: recent magazines and the page reached, and favourites ----------
 // Kept in this browser and, if you choose, in the LuxFolio file. Never recorded by a shareable copy, and never written into one.
-const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
 const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
 let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
@@ -663,7 +664,7 @@ async function clearFavourites() {
 async function clearWork() {
   for (const k of Object.keys(localStorage)) if (k.startsWith('fbanim:') && k !== POS && k !== NOTES && !PREFS.includes(k)) localStorage.removeItem(k);
   const keys = await idbDo('readonly', s => s.getAllKeys());
-  for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV) && k !== NDIR && k !== LDIR) await idbDo('readwrite', s => s.delete(k));
+  for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV) && k !== NDIR && k !== LDIR && k !== GKEY) await idbDo('readwrite', s => s.delete(k));
 }
 async function chooseFile(rec) {
   findAgain = rec && rec.key ? rec : null; if (!findAgain) goAfter = null;
@@ -673,7 +674,7 @@ async function chooseFile(rec) {
   }
   $('fileInput').click();
 }
-function showLibrary(on) { document.body.classList.toggle('library', !!on && !shared); if (on) showRecents(); }
+function showLibrary(on) { document.body.classList.toggle('library', !!on && (!shared || cover)); if (on) showRecents(); }
 
 // ---------- bookmarks and notes ----------
 // c is what the notes file held when it was last read, p the changes not yet written to it, i the file's own number.
@@ -1677,13 +1678,111 @@ async function saveShareable() {
   // Only what a reader needs: no file names, no history, no searches, no reading position.
   const clean = JSON.parse(JSON.stringify(settings));
   for (const p of Object.values(clean.pics)) { if (p.video) p.video.name = 'Video'; if (p.slides) delete p.slides.names; }
-  const data = { name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, videos, slides, pdf: toB64(pdfBytes) };
+  const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, videos, slides, pdf: toB64(pdfBytes) };
   const tag = '<script id="embedded" type="application/json">' + JSON.stringify(data).replace(/</g, '\\u003c') + '<\/script>\n';
   const close = '</' + 'body>', pos = SOURCE.lastIndexOf(close);
   const out = new Blob([SOURCE.slice(0, pos) + tag + SOURCE.slice(pos)], { type: 'text/html' });
   download(out, safeName(docTitle) + ' flipbook.html');
   toast('Shareable copy saved to your downloads (' + (out.size / 1048576).toFixed(1) + ' MB)');
 }
+
+// ---------- light and dark ----------
+let theme = document.documentElement.classList.contains('light') ? 'light' : 'dark';
+function setTheme(t, keep) {
+  theme = t === 'light' ? 'light' : 'dark'; document.documentElement.classList.toggle('light', theme === 'light');
+  const say = theme === 'light' ? 'Switch to the dark theme' : 'Switch to the light theme'; $('themeBtn').title = say + ' (L)'; $('themeBtn').setAttribute('aria-label', say);
+  if (keep !== false) setPref('theme', theme);
+}
+setTheme(theme, false);
+$('themeBtn').onclick = () => { setTheme(theme === 'light' ? 'dark' : 'light'); $('themeBtn').blur(); if (cover) parent.postMessage({ lux: 'theme', t: theme }, '*'); else tellGuide({ lux: 'theme', t: theme }); };
+
+// ---------- the Guide button ----------
+// Shows the guide, or a PDF of your choice, over whatever is open, at once. H does the same, and is the only way back.
+// The guide is a second copy of this viewer in a frame, loaded in advance: it has its own pages, search and toolbar,
+// knows nothing about what is underneath, and records nothing.
+const GKEY = 'guide|pdf'; let covered = false, realTitle = document.title, guideTitle = 'LuxFolio guide', guideLayer = null, guideFrame = null, guideReady = false, guideURL = '', ownGuide = null;
+function setTitle(t) { realTitle = t; if (!covered) document.title = t; }
+function tellGuide(m, move) { if (guideReady && guideFrame) guideFrame.contentWindow.postMessage(m, '*', move || []); }
+async function sendGuide() {
+  const own = ownGuide, bytes = own ? await own.blob.arrayBuffer() : fromB64($('guidepdf').textContent.trim()).buffer;
+  if (own === ownGuide) tellGuide({ lux: 'open', name: own ? own.name : 'LuxFolio guide.pdf', page: own ? 1 : 2, bytes }, [bytes]);
+}
+function loadGuide() {
+  if (!guideLayer) { guideLayer = document.createElement('div'); guideLayer.id = 'coverLayer'; guideLayer.className = 'off'; guideLayer.inert = true; document.body.appendChild(guideLayer); }
+  if (guideFrame) return;
+  const tag = '<script id="embedded" type="application/json">' + JSON.stringify({ cover: true, theme, finish, sound: soundOn }) + '<\/script>\n', close = '</' + 'body>', pos = SOURCE.lastIndexOf(close);
+  guideURL = URL.createObjectURL(new Blob([SOURCE.slice(0, pos) + tag + SOURCE.slice(pos)], { type: 'text/html' }));
+  guideFrame = document.createElement('iframe'); guideFrame.title = 'Guide'; guideFrame.allow = 'fullscreen'; guideFrame.src = guideURL; guideLayer.appendChild(guideFrame);
+}
+window.addEventListener('message', e => {
+  const m = e.data; if (cover || !guideFrame || e.source !== guideFrame.contentWindow || !m || !m.lux) return;
+  if (m.lux === 'ready') { guideReady = true; URL.revokeObjectURL(guideURL); sendGuide().catch(console.error); if (covered) guideFrame.focus(); }
+  else if (m.lux === 'title') { guideTitle = String(m.t); if (covered) document.title = guideTitle; }
+  else if (m.lux === 'theme') setTheme(m.t);
+  else if (m.lux === 'back') uncover();
+});
+const underneath = () => [...document.body.children].filter(c => c !== guideLayer && c.tagName !== 'SCRIPT');
+function coverUp() {
+  if (covered || shared) return;
+  loadGuide(); covered = true; guideLayer.className = ''; guideLayer.inert = false; document.title = guideTitle;   // first, so nothing is left on show
+  if ($('clearDlg').open) $('clearDlg').close();
+  showMenu(false); closeNote(); setAuto(false); book.forEach(stopVideos);
+  if (document.activeElement) document.activeElement.blur();
+  for (const c of underneath()) c.inert = true;
+  if (guideReady) guideFrame.focus();
+}
+function uncover() {
+  if (!covered) return;
+  covered = false; for (const c of underneath()) c.inert = false;
+  guideLayer.className = 'off'; guideLayer.inert = true; document.title = realTitle; window.focus();
+  tellGuide({ lux: 'reset' });
+  for (const i of visibleIdx()) { const P = book[i]; if (P && P.played && (P.sprites || []).some(s => s.video || s.reel)) { resetPage(P); playPage(P, true); } }
+}
+window.addEventListener('keydown', e => {
+  const t = e.target, typing = t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && /^(text|search)$/.test(t.type)));
+  if (/^h$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !(typing && !covered)) {
+    if (shared && !cover) return;
+    e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat) return;
+    if (cover) parent.postMessage({ lux: 'back' }, '*'); else if (covered) uncover(); else coverUp();
+  } else if (covered) e.stopImmediatePropagation();
+}, true);
+$('guideBtn').onclick = () => { $('guideBtn').blur(); if (!cover) coverUp(); };
+// What the copy in the frame does.
+function beGuide(d) {
+  cover = shared = true; document.body.classList.add('shared', 'cover'); showSide('', false); setFinish(d.finish, false); setSound(d.sound !== false, false);
+  let g = null;
+  const show = async () => {
+    const snd = soundOn; soundOn = false; await openBytes(g.bytes, g.name, null); if (g.page > 1 && flip) { flip.turnToPage(g.page - 1); settle(); }
+    parent.postMessage({ lux: 'title', t: docTitle + (/luxfolio/i.test(docTitle) ? '' : ' – LuxFolio Viewer') }, '*'); setTimeout(() => { soundOn = snd; }, 600);
+  };
+  window.addEventListener('message', e => {
+    const m = e.data; if (e.source !== parent || !m) return;
+    if (m.lux === 'open') { g = { name: String(m.name), page: m.page, bytes: new Uint8Array(m.bytes) }; show(); }
+    else if (m.lux === 'theme') setTheme(m.t, false);
+    else if (m.lux === 'reset' && g) {
+      showLibrary(false); showMenu(false); showSide('', false); showZoom(false); setAuto(false);
+      if (pdfBytes !== g.bytes) show(); else if (flip) { flip.turnToPage(g.page - 1); settle(); }
+    }
+  });
+  parent.postMessage({ lux: 'ready' }, '*');
+}
+function sayGuide() { $('guideSay').textContent = ownGuide ? 'The Guide button opens “' + ownGuide.name + '”. LuxFolio keeps its own copy of it in this browser.' : 'The Guide button opens the LuxFolio guide.'; $('guideOwn').hidden = !ownGuide; }
+async function startGuide() {
+  sayGuide();
+  try { const g = await idbDo('readonly', s => s.get(GKEY)); if (g && g.blob && g.name) ownGuide = g; } catch (e) {}
+  sayGuide(); setTimeout(loadGuide, 1200);   // ready before it is needed, but not in the way of opening a magazine
+}
+$('guidePick').onclick = () => $('guideInput').click();
+$('guideInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (f.size > 150 * 1048576) { toast('That PDF is too big for the Guide button. Please choose one under 150 MB.'); return; }
+  try {
+    const b = await f.arrayBuffer(); if (!String.fromCharCode(...new Uint8Array(b, 0, Math.min(1024, b.byteLength))).includes('%PDF')) { toast('That is not a PDF'); return; }
+    const g = { name: f.name, blob: new Blob([b], { type: 'application/pdf' }) }; await idbDo('readwrite', s => s.put(g, GKEY)); ownGuide = g;
+  } catch (x) { console.error(x); toast('That PDF could not be kept'); return; }
+  sayGuide(); sendGuide().catch(console.error); toast('The Guide button now opens “' + f.name + '”');
+};
+$('guideOwn').onclick = async () => { ownGuide = null; try { await idbDo('readwrite', s => s.delete(GKEY)); } catch (e) {} sayGuide(); sendGuide().catch(console.error); toast('The Guide button opens the LuxFolio guide'); };
 
 // ---------- wiring ----------
 fillSelect($('selEffect'), true); fillSelect($('defEffect'), false);
@@ -1704,7 +1803,7 @@ $('btnPrev').onclick = () => flip && flip.flipPrev();
 $('btnNext').onclick = () => flip && flip.flipNext();
 $('btnFront').onclick = () => { if (flip) { flip.turnToPage(0); settle(); } };
 $('btnBack').onclick = () => { if (flip) { flip.turnToPage(book.length - 1); settle(); } };
-const switchBinding = b => { if (shared) return; setBinding(b); if (flip) buildBook(flip.getCurrentPageIndex()); };
+const switchBinding = b => { if (shared && !cover) return; setBinding(b); if (flip) buildBook(flip.getCurrentPageIndex()); };
 document.querySelectorAll('[data-bind]').forEach(b => b.onclick = () => switchBinding(b.dataset.bind));
 $('pickBook').onclick = () => switchBinding('book');
 $('pickMag').onclick = () => switchBinding('magazine');
@@ -1759,7 +1858,7 @@ $('clrGo').onclick = async () => {
       if ((f || h) && nb.i) { listsChanged(); await syncNotes(false); if (nproblem) throw new Error('could not update the file'); }
     }
     if (w) await clearWork();
-    if (p) { for (const k of PREFS) localStorage.removeItem(k); ldir = null; await idbDo('readwrite', s => s.delete(LDIR)); }
+    if (p) { for (const k of PREFS) localStorage.removeItem(k); ldir = null; await idbDo('readwrite', s => s.delete(LDIR)); await idbDo('readwrite', s => s.delete(GKEY)); }
   } catch (e) { console.error(e); $('clearDlg').close(); toast('Some of it could not be cleared. Please try again.'); return; }
   $('clearDlg').close();
   if (left) { toast((w || p ? 'Only the rest was cleared. ' : 'Nothing was cleared. ') + 'Your LuxFolio file could not be reached, so its contents are still there.'); if (w || p) setTimeout(() => location.reload(), 2600); return; }
@@ -1888,11 +1987,12 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'g' || e.key === 'G') setFinish(finish === 'glossy' ? 'matte' : 'glossy');
   else if (e.key === 'm' || e.key === 'M') switchBinding(binding === 'magazine' ? 'book' : 'magazine');
   else if (e.key === 's' || e.key === 'S' || e.key === '/') { e.preventDefault(); $('findBtn').click(); }
+  else if (e.key === 'l' || e.key === 'L') $('themeBtn').click();
   else if (e.key === 'p' || e.key === 'P') $('autoBtn').click();
   else if ((e.key === 'v' || e.key === 'V') && !shared) $('favBtn').click();
   else if ((e.key === 'b' || e.key === 'B') && !shared) { e.preventDefault(); $('markBtn').click(); }
   else if ((e.key === 'n' || e.key === 'N') && !shared) $('notesBtn').click();
-  else if ((e.key === 'o' || e.key === 'O') && !shared) $('openBtn').click();
+  else if ((e.key === 'o' || e.key === 'O') && (!shared || cover)) $('openBtn').click();
   else if (e.key === 't' || e.key === 'T') $('thumbsBtn').click();
   else if (e.key === 'z' || e.key === 'Z') { if (!e.ctrlKey && !e.metaKey) $('zoomBtn').click(); }
   else if (e.key === 'Escape') showZoom(false);
@@ -1914,13 +2014,13 @@ $('stage').addEventListener('wheel', e => {
 }, { passive: false });
 
 const drop = $('drop');
-['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (shared) return; drop.classList.add('over'); }));
+['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (shared && !cover) return; drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(ev => document.addEventListener(ev, e => {
   e.preventDefault(); if (ev === 'dragleave' && e.relatedTarget) return;
   drop.classList.remove('over');
 }));
 document.addEventListener('drop', async e => {
-  if (shared) return;
+  if (shared && !cover) return;
   const file = e.dataTransfer.files[0], it = e.dataTransfer.items && e.dataTransfer.items[0];
   let h = null; try { const hp = it && it.getAsFileSystemHandle && it.getAsFileSystemHandle(); if (hp) h = await hp; } catch (x) {}
   openFile(file, h && h.kind === 'file' ? h : null);
@@ -1940,9 +2040,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const emb = $('embedded');
   setFinish(finish, false); setBinding(binding, false); setSound(soundOn, false);
   $('autoEvery').value = autoEvery; $('autoLoop').checked = autoLoop; $('rememberOn').checked = remember;
-  if (!emb) { syncPanel(); showRecents(); startNotes().catch(console.error); return; }
+  if (!emb) { syncPanel(); showRecents(); startNotes().catch(console.error); startGuide().catch(console.error); return; }
   try {
-    const d = JSON.parse(emb.textContent);
+    const d = JSON.parse(emb.textContent); setTheme(d.theme, false);
+    if (d.cover) { beGuide(d); return; }
     shared = true; document.body.classList.add('shared'); showSide('', false);
     settings = Object.assign(defaults(), d.settings || {});
     const fromDataURL = du => new Blob([fromB64(du.slice(du.indexOf(',') + 1))], { type: du.slice(5, du.indexOf(';')) || 'image/jpeg' });
