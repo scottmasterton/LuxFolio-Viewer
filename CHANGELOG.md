@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0 – 19 December 2026
+
+- Names and Inside PDFs are now part of the search box, on Recent, Favourites and Library
+- "Clear…" beside the search box is now "Clear history…", set apart from it
+- The buttons for reading go dim in the bottom bar while the lists are showing
+
 ## 1.11.0 – 19 December 2026
 
 - The three ways to show two-page spreads are now icons in the bottom bar, beside Settings

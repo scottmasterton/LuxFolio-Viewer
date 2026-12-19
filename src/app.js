@@ -325,8 +325,10 @@ function saySplit() {
   const body = document.body.classList, shelf = !body.contains('loaded') || body.contains('library'), can = wide && !shared && !shelf, sizes = shelf && !$('recents').hidden;
   $('splitGrp').classList.toggle('off', !can); $('splitGrp').title = can || shelf ? '' : 'For PDFs with two-page spreads';
   for (const b of $('splitGrp').children) { const on = can && +b.dataset.split === split; if (!can && b === document.activeElement) b.blur(); b.disabled = !can; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  for (const el of READING()) { if (shelf && el.contains(document.activeElement)) document.activeElement.blur(); el.classList.toggle('off', shelf); el.inert = shelf; }   // these are about the open page, not the lists
   $('sizeGrp').hidden = !body.contains('loaded') && !sizes; $('sizeGrp').classList.toggle('off', !sizes); if (!sizes && $('coverSize') === document.activeElement) $('coverSize').blur(); $('coverSize').disabled = !sizes;
 }
+const READING = () => [...['tocBtn', 'btnFront', 'favBtn'].map(i => $(i).parentNode), $('zoomBtn'), $('autoBtn'), $('soundBtn')];
 let splitWant = null;
 async function chooseLayout(m) {   // quick clicks end up at the last one
   const busy = splitWant !== null; splitWant = m; if (busy) return;
@@ -665,7 +667,7 @@ async function showRecents() {
   for (const old of all.splice(9)) idbDo('readwrite', s => s.delete(RECENT + old.key)).catch(() => {});
   $('recents').hidden = !all.length && !favs.length && !dirIds().length; noHandle = [...all, ...favs].some(x => !x.handle); showFix();
   const inLib = listTab === 'lib' && !$('recents').hidden, inFav = listTab === 'fav', list = inFav ? favs : all;
-  $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('hd', !$('recents').hidden); $('drop').classList.toggle('lib', inLib); $('libPane').hidden = !inLib; $('libFind').hidden = !dirIds().length; libTab(); sizeSlider(inLib); saySplit();
+  $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('hd', !$('recents').hidden); $('drop').classList.toggle('lib', inLib); $('libPane').hidden = !inLib; $('findWrap').hidden = !dirIds().length; sayReading(); libTab(); sizeSlider(inLib); saySplit();
   for (const [id, on] of [['tabRecent', !inFav && !inLib], ['tabFav', inFav], ['tabLib', inLib]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
   box.innerHTML = ''; if (inLib) { for (const c of $('libGrid').querySelectorAll('.rcard')) paintStar(c.querySelector('.star'), favKeys.has(c.dataset.key), c.title); return; }
   if (!list.length) {
@@ -1149,7 +1151,12 @@ function sayReading() {
   else box.hidden = true;
 }
 $('libRead').lastElementChild.onclick = () => { const st = readState(); setPref('inside', st === 'on' ? 'pause' : 'on'); if (st === 'on') { stopReading(); sayReading(); } else { readTried.clear(); openLib(true); } };
-function setInside(on) { inside = on; setPref('libIn', on ? '1' : ''); drawLib(); $('libFind').focus(); }
+function setInside(on) {
+  inside = on; setPref('libIn', on ? '1' : '');
+  if (listTab !== 'lib' && on && readState() !== 'on') { listTab = 'lib'; showRecents(); openLib(false); }   // where it says that the PDFs have to be read first
+  else if (listTab !== 'lib') sayReading(); else drawLib();
+  $('libFind').focus();
+}
 $('modeName').onclick = () => setInside(false); $('modeIn').onclick = () => setInside(true);
 
 const wordCache = new Map(); let wordLen = 0, found = null, insideRun = 0, insideT = 0, drawT = 0, showN = 30;

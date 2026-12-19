@@ -273,7 +273,7 @@
   #fixBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; max-width: 760px; padding: 12px 16px; background: var(--bar); border: 1px solid var(--edge2); border-radius: 12px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
   #fixSay { overflow-wrap: anywhere; } #fixBar .fb { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; } #fixBar button { background: var(--soft); font-size: 13.5px; }
   #sizeGrp[hidden] { display: none; } #sizeGrp label { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 11px; font-size: 14px; color: var(--ink); } #sizeGrp input { width: 120px; cursor: pointer; } #splitGrp button { padding: 8px 10px; }
-  .grp.off { opacity: .42; } .grp.off button, .grp.off input { opacity: 1; cursor: default; }
+  .grp.off, .grp > .off { opacity: .42; } .grp.off button, .grp.off input { opacity: 1; cursor: default; }
   #menu .fold { margin: 8px 0 12px; font-size: 14px; } #menu .fold b { font-weight: 500; } #menu .fold small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; } #menu .fold .wide { justify-content: center; font-size: 13px; }
   #recentList { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
   #recents .rh label { display: flex; align-items: center; gap: 8px; margin: 0 4px 0 14px; font-size: 12.5px; color: var(--muted); } #recents .rh input { width: 130px; cursor: pointer; }
@@ -298,7 +298,10 @@
   #drop.hd #recentList, #drop.hd #libPane { margin-top: 42px; }
   @media (max-width: 1290px) { #drop.hd #libClose { position: static; } }
   #drop.lib #recentList { display: none; }
-  #libFind { font: inherit; font-size: 14px; width: min(290px, 70vw); height: 40px; margin-left: 12px; padding: 0 14px; color: var(--ink); background: var(--bar); border: 1px solid var(--edge); border-radius: 10px; } #recents .rh #libFind { width: min(290px, 70vw); cursor: text; }
+  #findWrap { display: flex; align-items: center; gap: 4px; flex: 0 1 560px; min-width: min(400px, 92vw); height: 48px; box-sizing: border-box; margin-left: 12px; padding: 0 5px 0 14px; color: var(--muted); background: var(--bar); border: 1px solid var(--edge); border-radius: 12px; } #findWrap[hidden] { display: none; } #findWrap > svg { flex: none; } :root.light #findWrap { box-shadow: 0 1px 3px rgba(0,0,0,.10); }
+  #findWrap:has(#libFind:focus) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); } #recents .rh #libFind { flex: 1; min-width: 0; width: auto; height: 40px; padding: 0 8px; font: inherit; font-size: 14px; color: var(--ink); background: none; border: 0; outline: 0; cursor: text; }
+  #libMode { display: flex; gap: 3px; padding-left: 6px; border-left: 1px solid var(--edge); } #libMode button { min-height: 36px; padding: 4px 13px; font-size: 13.5px; }
+  #recents .rh #clearLink { position: relative; margin-left: 14px; padding: 8px 10px; font-size: 13.5px; } #clearLink::before { content: ''; position: absolute; left: -8px; top: 5px; bottom: 5px; width: 1px; background: var(--edge); }
   #libFind:focus { outline: 2px solid var(--accent); outline-offset: -1px; } #libFind::placeholder { color: var(--muted); }
   #libPane { display: flex; gap: 26px; align-items: flex-start; width: min(100%, 2400px); margin: 0 auto; padding: 0 12px; }
   #libTree { flex: none; width: 262px; max-height: calc(100vh - 190px); overflow-y: auto; position: sticky; top: 0; background: var(--bar); border-radius: 14px; padding: 10px; scrollbar-width: thin; scrollbar-color: var(--sb) transparent; }
@@ -307,13 +310,12 @@
   .lrow .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .lrow .c { font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
   .lrow .m { position: absolute; right: 4px; top: 4px; height: 32px; padding: 0 9px; background: var(--pop); opacity: 0; } .lrow .m:hover:not(:disabled) { background: var(--pop); color: var(--acct); } .lrow:hover .m, .lrow .m:focus-visible { opacity: 1; }
   #libMain { flex: 1; min-width: 0; } #libHead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 40px; margin-bottom: 10px; } #libName { font-size: 19px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; } #libCount { font-size: 14px; color: var(--muted); }
-  #libMode { margin-left: auto; padding: 4px; } #libMode button { min-height: 32px; padding: 4px 12px; font-size: 13.5px; } :root.light #libMode { box-shadow: 0 1px 3px rgba(0,0,0,.10); }
-  #libRead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 18px; padding: 12px 16px; font-size: 14px; line-height: 1.5; color: var(--ink); background: var(--bar); border: 1px solid var(--edge2); border-radius: 12px; } #libRead { text-align: left; } #libRead[hidden] { display: none; } #libRead span { flex: 1; min-width: 240px; max-width: 760px; text-wrap: pretty; } #libRead button { background: var(--soft); } #libRead.ask button { background: var(--accent); color: var(--on); font-weight: 600; }
+  #libRead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 18px; padding: 12px 16px; font-size: 14px; line-height: 1.5; color: var(--ink); background: var(--bar); border: 1px solid var(--edge2); border-radius: 12px; } #libRead { text-align: left; } #libRead[hidden] { display: none; } #libRead span { flex: 1; min-width: 240px; max-width: 760px; text-wrap: pretty; } #libRead button { margin-left: auto; background: var(--soft); } #libRead.ask button { background: var(--accent); color: var(--on); font-weight: 600; }
   #libGrid.inside { display: block; } .ihit { display: flex; gap: 18px; padding: 16px 8px; border-bottom: 1px solid var(--line); --cover: 132px; text-align: left; } .ihit .go { flex: none; width: 104px; padding: 0; align-items: flex-start; background: none !important; } .ihit .cover { width: 100%; height: 132px; display: flex; align-items: flex-start; justify-content: center; } .ihit img { max-width: 100%; max-height: 100%; height: auto !important; filter: drop-shadow(0 3px 6px rgba(0,0,0,.4)); } .ihit .blank { font-size: 11.5px; text-align: center; }
   .ihit .ib { flex: 1; min-width: 0; } .ihit .it { display: inline; padding: 0; min-height: 0; background: none !important; font-size: 16px; font-weight: 600; color: var(--ink); text-align: left; white-space: normal; overflow-wrap: anywhere; } .ihit .it:hover { color: var(--acct); } .ihit .iw { margin: 2px 0 8px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .ihit .is { display: flex; width: 100%; gap: 14px; align-items: baseline; padding: 6px 10px; min-height: 0; font-size: 14px; line-height: 1.5; text-align: left; white-space: normal; color: var(--ink); border-radius: 7px; } .ihit .is .p { flex: none; width: 92px; font-size: 13px; color: var(--muted); } .ihit .is .s { flex: 1; min-width: 0; overflow-wrap: anywhere; } .ihit mark { background: rgba(217,163,91,.45); color: inherit; border-radius: 2px; } .ihit .more { margin: 2px 0 0 106px; padding: 5px 10px; min-height: 0; font-size: 13px; color: var(--acct); }
   #libGrid .tail { padding: 18px 8px; font-size: 14px; color: var(--muted); } #libGrid .tail button { margin-left: 10px; background: var(--soft); } @media (max-width: 700px) { .ihit .go { display: none; } .ihit .more { margin-left: 0; } }
-  #recents #libSortL { font-size: 14px; color: var(--muted); } #libSort { margin-left: 4px; }
+  #recents #libSortL { margin-left: auto; font-size: 14px; color: var(--muted); } #libSort { margin-left: 4px; }
   #libGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--lcover, 220px) * .78 + 16px), 100%), 1fr)); gap: 12px 8px; justify-items: center; --cover: var(--lcover, 220px); }
   #libGrid .none { grid-column: 1 / -1; padding: 50px 20px; max-width: 460px; text-align: center; font-size: 15px; line-height: 1.55; color: var(--muted); } #libGrid .none button { margin: 14px 4px 0; } #libGrid .none.bar { padding: 4px 20px 10px; max-width: 620px; }
   #libGrid .rcard .go { text-align: center; } #libGrid .rcard mark { background: rgba(217,163,91,.45); color: inherit; border-radius: 2px; }
@@ -411,10 +413,10 @@
     <div class="pickline"><span id="pickText"></span> Drag and drop one here, or</div>
     <button id="chooseBtn" class="primary">Choose PDF…</button>
     <label id="privRow"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5.5 0 9 5 10 7a16 16 0 0 1-3 3.8M6.5 6.6C4 8.2 2.5 10.8 2 12c1 2 4.5 7 10 7 1.9 0 3.6-.6 5-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg><span><b>Private reading</b><small id="privSay"></small></span><input type="checkbox" role="switch" id="privOn" aria-label="Private reading"></label>
-    <div id="recents" hidden><div class="rh"><span class="bindPick" role="group" aria-label="Show"><button id="tabRecent">Recent</button><button id="tabFav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.1 6.3 20.3l1.2-6.4L2.8 9.5l6.4-.8z"/></svg><span>Favourites</span></button><button id="tabLib">Library</button></span> <input type="search" id="libFind" placeholder="Search your library" aria-label="Search your library by name" autocomplete="off" spellcheck="false" hidden><button id="clearLink">Clear…</button></div><div id="fixBar" role="status" hidden><span id="fixSay"></span><span class="fb"><button id="fixFile"></button><button id="fixPdf">Choose your PDF folder…</button></span></div><div id="recentList"></div>
+    <div id="recents" hidden><div class="rh"><span class="bindPick" role="group" aria-label="Show"><button id="tabRecent">Recent</button><button id="tabFav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.1 6.3 20.3l1.2-6.4L2.8 9.5l6.4-.8z"/></svg><span>Favourites</span></button><button id="tabLib">Library</button></span> <div id="findWrap" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input type="search" id="libFind" placeholder="Search your library" aria-label="Search your library by name" autocomplete="off" spellcheck="false"><span id="libMode" role="group" aria-label="What to search"><button id="modeName" title="Search the names of your PDFs">Names</button><button id="modeIn" title="Search the words inside your PDFs">Inside PDFs</button></span></div><button id="clearLink" title="Choose what LuxFolio forgets"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Clear history…</button></div><div id="fixBar" role="status" hidden><span id="fixSay"></span><span class="fb"><button id="fixFile"></button><button id="fixPdf">Choose your PDF folder…</button></span></div><div id="recentList"></div>
       <div id="libPane" hidden>
         <div id="libTree" role="group" aria-label="Folders"></div>
-        <div id="libMain"><div id="libHead"><b id="libName"></b><span id="libCount" role="status"></span><span class="bindPick" id="libMode" role="group" aria-label="What to search"><button id="modeName" title="Search the names of your PDFs">Names</button><button id="modeIn" title="Search the words inside your PDFs">Inside PDFs</button></span><label id="libSortL">Sorted by <select id="libSort"><option value="new">newest first</option><option value="az">name</option></select></label></div><div id="libRead" role="status" hidden><span></span><button></button></div><div id="libGrid"></div></div>
+        <div id="libMain"><div id="libHead"><b id="libName"></b><span id="libCount" role="status"></span><label id="libSortL">Sorted by <select id="libSort"><option value="new">newest first</option><option value="az">name</option></select></label></div><div id="libRead" role="status" hidden><span></span><button></button></div><div id="libGrid"></div></div>
       </div>
     </div>
     <div id="libHide" role="dialog" aria-labelledby="libHideHd" hidden><b id="libHideHd"></b><p>Its covers and names won't show in the library or in searches. The folder itself doesn't change. You can bring it back in Settings.</p><div class="end"><button id="libHideNo">Cancel</button><button id="libHideYes" class="primary">Hide folder</button></div></div>
@@ -529,7 +531,7 @@
     <label class="opt"><input type="checkbox" id="rememberOn"> <span>Remember recent magazines and my place<br><small style="color:var(--muted)">Turning this off clears them too. Favourites and notes stay.</small></span></label>
     <button id="clearBtn" class="wide">🧹 Clear saved details…</button>
   </div>
-  <div class="hint" style="text-align:center;margin-top:14px">LuxFolio Viewer 1.11.0</div>
+  <div class="hint" style="text-align:center;margin-top:14px">LuxFolio Viewer 1.12.0</div>
 </div>
 <dialog id="clearDlg" aria-labelledby="clearHd">
   <h3 id="clearHd">Clear saved details</h3>
@@ -926,8 +928,10 @@ function saySplit() {
   const body = document.body.classList, shelf = !body.contains('loaded') || body.contains('library'), can = wide && !shared && !shelf, sizes = shelf && !$('recents').hidden;
   $('splitGrp').classList.toggle('off', !can); $('splitGrp').title = can || shelf ? '' : 'For PDFs with two-page spreads';
   for (const b of $('splitGrp').children) { const on = can && +b.dataset.split === split; if (!can && b === document.activeElement) b.blur(); b.disabled = !can; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  for (const el of READING()) { if (shelf && el.contains(document.activeElement)) document.activeElement.blur(); el.classList.toggle('off', shelf); el.inert = shelf; }   // these are about the open page, not the lists
   $('sizeGrp').hidden = !body.contains('loaded') && !sizes; $('sizeGrp').classList.toggle('off', !sizes); if (!sizes && $('coverSize') === document.activeElement) $('coverSize').blur(); $('coverSize').disabled = !sizes;
 }
+const READING = () => [...['tocBtn', 'btnFront', 'favBtn'].map(i => $(i).parentNode), $('zoomBtn'), $('autoBtn'), $('soundBtn')];
 let splitWant = null;
 async function chooseLayout(m) {   // quick clicks end up at the last one
   const busy = splitWant !== null; splitWant = m; if (busy) return;
@@ -1266,7 +1270,7 @@ async function showRecents() {
   for (const old of all.splice(9)) idbDo('readwrite', s => s.delete(RECENT + old.key)).catch(() => {});
   $('recents').hidden = !all.length && !favs.length && !dirIds().length; noHandle = [...all, ...favs].some(x => !x.handle); showFix();
   const inLib = listTab === 'lib' && !$('recents').hidden, inFav = listTab === 'fav', list = inFav ? favs : all;
-  $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('hd', !$('recents').hidden); $('drop').classList.toggle('lib', inLib); $('libPane').hidden = !inLib; $('libFind').hidden = !dirIds().length; libTab(); sizeSlider(inLib); saySplit();
+  $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('hd', !$('recents').hidden); $('drop').classList.toggle('lib', inLib); $('libPane').hidden = !inLib; $('findWrap').hidden = !dirIds().length; sayReading(); libTab(); sizeSlider(inLib); saySplit();
   for (const [id, on] of [['tabRecent', !inFav && !inLib], ['tabFav', inFav], ['tabLib', inLib]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
   box.innerHTML = ''; if (inLib) { for (const c of $('libGrid').querySelectorAll('.rcard')) paintStar(c.querySelector('.star'), favKeys.has(c.dataset.key), c.title); return; }
   if (!list.length) {
@@ -1750,7 +1754,12 @@ function sayReading() {
   else box.hidden = true;
 }
 $('libRead').lastElementChild.onclick = () => { const st = readState(); setPref('inside', st === 'on' ? 'pause' : 'on'); if (st === 'on') { stopReading(); sayReading(); } else { readTried.clear(); openLib(true); } };
-function setInside(on) { inside = on; setPref('libIn', on ? '1' : ''); drawLib(); $('libFind').focus(); }
+function setInside(on) {
+  inside = on; setPref('libIn', on ? '1' : '');
+  if (listTab !== 'lib' && on && readState() !== 'on') { listTab = 'lib'; showRecents(); openLib(false); }   // where it says that the PDFs have to be read first
+  else if (listTab !== 'lib') sayReading(); else drawLib();
+  $('libFind').focus();
+}
 $('modeName').onclick = () => setInside(false); $('modeIn').onclick = () => setInside(true);
 
 const wordCache = new Map(); let wordLen = 0, found = null, insideRun = 0, insideT = 0, drawT = 0, showN = 30;
