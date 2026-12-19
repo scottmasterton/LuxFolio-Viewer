@@ -26,10 +26,13 @@ let pdf = null, pdfBytes = null, fileName = '', storeKey = '', docTitle = '';
 let cover = false;   // true only inside the Guide, which is a second, separate LuxFolio that records nothing
 let shared = false, pageAspect = 0.707, pageW = 0, pageH = 0;
 let flip = null, book = [], renderGen = 0;
-let settings = defaults();
+let settings;
 let editMode = false, selected = null;   // selected = {n, idx}
 
-function defaults() { return { enabled: true, effect: 'auto', duration: 1.0, stagger: 0.25, pics: {} }; }
+var animBase;   // what PDFs that have not been edited start with, if you have chosen it: { at, effect, duration, stagger }
+const STD = { effect: 'auto', duration: 1.0, stagger: 0.25 };
+function defaults() { const b = animBase && animBase.effect ? animBase : STD; return { enabled: true, effect: b.effect, duration: b.duration, stagger: b.stagger, pics: {} }; }
+settings = defaults();
 const key = (n, i) => n + ':' + i;
 const effectFor = (n, i) => (settings.pics[key(n, i)] || {}).effect || settings.effect;
 const animates = (n, i) => settings.enabled && effectFor(n, i) !== 'none';
@@ -53,7 +56,7 @@ async function videoURL(k) {
   if (vidURLs.has(k)) return vidURLs.get(k);
   if (shared) return null;
   try { const b = await idbDo('readonly', s => s.get(vkey(k))); if (b) { const u = URL.createObjectURL(b); vidURLs.set(k, u); return u; } } catch (e) {}
-  return null;
+  return mediaLink(k, '');
 }
 function forgetVideoURLs() {
   vidURLs.forEach(u => URL.revokeObjectURL(u)); vidURLs.clear();
@@ -63,13 +66,13 @@ async function slideImageURLs(k, count) {
   if (slideURLs.has(k)) return slideURLs.get(k);
   if (shared) return [];
   const out = [];
-  try { for (let i = 0; i < count; i++) { const b = await idbDo('readonly', s => s.get(vkey(k) + '#s' + i)); if (b) out.push(URL.createObjectURL(b)); } } catch (e) {}
+  try { for (let i = 0; i < count; i++) { const b = await idbDo('readonly', s => s.get(vkey(k) + '#s' + i)); const u = b ? URL.createObjectURL(b) : mediaLink(k, '#s' + i); if (u) out.push(u); } } catch (e) {}
   slideURLs.set(k, out);
   return out;
 }
 async function deleteSlides(k, count) {
   if (slideURLs.has(k)) { slideURLs.get(k).forEach(u => URL.revokeObjectURL(u)); slideURLs.delete(k); }
-  try { for (let i = 0; i < (count || 0); i++) await idbDo('readwrite', s => s.delete(vkey(k) + '#s' + i)); } catch (e) {}
+  try { for (let i = 0; i < (count || 0); i++) await setMedia(vkey(k) + '#s' + i, null); } catch (e) {}
 }
 // ---------- slideshow reel ----------
 function buildReel(sp, canvas, urls, cfg) {
@@ -166,7 +169,7 @@ function softenCovers() {
     cur.getElement().style.clipPath = 'polygon(evenodd, ' + pts.map(q => q[0] + 'px ' + q[1] + 'px').join(', ') + ')';
   };
 }
-function save() { if (shared || docPriv || !storeKey) return; try { localStorage.setItem(storeKey + splitKey(split), JSON.stringify(settings)); } catch (e) {} }
+function save() { if (shared || docPriv || !storeKey) return; settings.at = Date.now(); try { localStorage.setItem(storeKey + splitKey(split), JSON.stringify(settings)); } catch (e) {} listsChanged(1500); if (editMode) sayEdit(); }
 function load() { try { const s = localStorage.getItem(storeKey + splitKey(split)); if (s) return Object.assign(defaults(), JSON.parse(s)); } catch (e) {} return defaults(); }
 
 // ---------- open ----------
@@ -215,6 +218,7 @@ async function openBytes(bytes, name, sKey, given) {
   if (docPriv) { if (editMode) toggleEdit(true); if (side === 'notes') showSide('', false); }
   $('title').textContent = docTitle; setTitle(docPriv ? 'LuxFolio Viewer' : docTitle + ' – LuxFolio Viewer');   // the browser's own history keeps page titles
   showProgress('Preparing pages…', 0.7);
+  if (editMode) leaveEdit(false);
   if (sKey) storeKey = sKey;
   await chooseSplit(sKey, given); if (sKey) settings = load();
   selected = null; syncPanel(); showZoom(false); setAuto(false); resetFind(); showLibrary(false);
@@ -581,7 +585,7 @@ function drawHits(P, bi) {
 
 // ---------- history: recent magazines and the page reached, and favourites ----------
 // Kept in this browser and, if you choose, in the LuxFolio file. Never recorded by a shareable copy, and never written into one.
-const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders', 'shut', 'inside', 'libIn'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders', 'shut', 'inside', 'libIn', 'animDef'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
 const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
 let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
@@ -849,7 +853,7 @@ function showFix() {
   $('ldirSay').textContent = many ? 'Everything in them, and in the folders inside, is in your Library. You can have up to ' + DIRMAX + '.' : 'Choose the main folder you keep PDFs in. You can add up to ' + DIRMAX + ', such as one on this PC, one in OneDrive and one in Google Drive.';
   $('ldirBtn').textContent = many ? 'Add another folder…' : 'Choose folder…'; $('ldirBtn').hidden = many >= DIRMAX; drawDirs();
   sayHidden();
-  const [say, btn] = whereNotes(); $('ndirSay').textContent = (nb.i || ndir ? '' : 'Favourites, recents, bookmarks and notes. ') + say + (btn && !ndir && here ? ' Best folder to choose: ' + here : ''); $('ndirBtn').textContent = btn; $('ndirBtn').hidden = !btn;
+  const [say, btn] = whereNotes(); $('ndirSay').textContent = (nb.i || ndir ? '' : 'Favourites, recents, bookmarks, notes and animations. ') + say + (btn && !ndir && here ? ' Best folder to choose: ' + here : ''); $('ndirBtn').textContent = btn; $('ndirBtn').hidden = !btn;
 }
 $('fixFile').onclick = $('ndirBtn').onclick = () => linkNotes();
 $('fixPdf').onclick = () => useFolder(lostDirs()[0]); $('ldirBtn').onclick = () => useFolder();
@@ -900,16 +904,17 @@ const loadLib = () => libLoaded = libLoaded || (async () => {
 function libOnce() { const first = new Map(); for (const x of lib.items) { const i = idOf(x.path), f = first.get(x.key); if (!f || i < f) first.set(x.key, i); } return lib.items.filter(x => idOf(x.path) === first.get(x.key)); }
 function libTab(n = libOnce().length) { $('tabLib').textContent = 'Library' + (n ? ' (' + n + ')' : ''); }
 // Show what is already known at once, then look for changes.
-async function openLib(ask) {
+async function openLib(ask, again) {
   const run = ++libRun; await loadLib(); if (run !== libRun) return;
-  libSay = ''; drawLib(); if (!dirIds().length) return;
+  libSay = ''; if (!again) drawLib(); if (!dirIds().length) return;
   const got = []; for (const id of dirIds()) { if (await mayRead(id, ask)) got.push(id); if (run !== libRun) return; }   // the browser may ask about each folder in turn
-  libAsk = dirIds().filter(i => !got.includes(i)); if (!got.length) { drawLib(); return; }
-  if (Date.now() - libAt > 4000 || libGot !== got.join() || !lib.items.some(x => x.handle)) await scanLib(run, got); else drawLib();
+  const was = libAsk.join(); libAsk = dirIds().filter(i => !got.includes(i)); if (!got.length) { drawLib(); return; }
+  if (again || Date.now() - libAt > 4000 || libGot !== got.join() || !lib.items.some(x => x.handle)) await scanLib(run, got, again); else drawLib();
+  if (again && was !== libAsk.join() && run === libRun) drawLib();
   if (run === libRun) drawCovers(run);
   readAll().catch(console.error);
 }
-async function scanLib(run, ids) {
+async function scanLib(run, ids, quiet) {
   const found = [], gone = []; let left = 50000; if (!lib.items.length) { libSay = 'look'; drawLib(); }
   const walk = async (d, path, depth) => {
     const subs = [], files = [];
@@ -928,11 +933,24 @@ async function scanLib(run, ids) {
     const was = own(lib.seen, x.key) ? lib.seen[x.key] : lib.done.includes(+idOf(x.path)) ? now : 0; seen[x.key] = was && now - was < 7 * 864e5 ? was : 0;
   }
   const sig = l => l.map(x => x.path + '|' + x.key).sort().join('\n'), done = [...new Set([...lib.done, ...ids.filter(i => !gone.includes(i))])].filter(i => dirs[i]).sort(), same = lib.done.join() === done.join() && sig(lib.items) === sig(found);
-  lib = { items: found, seen, done }; libAt = now; libSay = ''; libGone = gone; libGot = ids.join();
+  lib = { items: found, seen, done }; const wasGone = libGone.join(); libAt = now; libSay = ''; libGone = gone; libGot = ids.join();
   if (/\//.test(libDir) && !found.some(x => inDir(upOf(x.path), libDir))) libDir = '';
   if (!same) { keepLib(); for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))) if (!own(seen, k.slice(COV.length))) await idbDo('readwrite', s => s.delete(k)); await dropText(k => !own(seen, k)); }
-  if (run === libRun) drawLib();
+  if (run === libRun && !(quiet && same && wasGone === gone.join())) { const at = $('drop').scrollTop; drawLib(); $('drop').scrollTop = at; }
 }
+// Files may have come or gone while another window was in front.
+const libShowing = () => !shared && listTab === 'lib' && !$('libPane').hidden && $('drop').checkVisibility() && !document.hidden;
+let freshT = 0;
+function lookAgain() { clearTimeout(freshT); freshT = setTimeout(() => { if (libShowing() && dirIds().length && libLoaded && Date.now() - libAt > 1000 && !$('libFresh').classList.contains('busy')) openLib(false, true).catch(console.error); }, 150); }
+window.addEventListener('focus', lookAgain); document.addEventListener('visibilitychange', lookAgain);
+$('libFresh').onclick = async () => {
+  const b = $('libFresh'), had = new Set(lib.items.map(x => x.path + x.key)); if (b.classList.contains('busy')) return; b.classList.add('busy');
+  try { await openLib2(); } catch (e) { console.error(e); } b.classList.remove('busy'); if (!libShowing()) return;
+  const now = new Set(lib.items.map(x => x.path + x.key)), more = [...now].filter(k => !had.has(k)).length, less = [...had].filter(k => !now.has(k)).length;
+  toast(libAsk.length || libGone.length ? 'Not every folder could be looked in' : more || less ? [more && more + ' new', less && less + ' gone'].filter(Boolean).join(', ') : 'Nothing has changed');
+};
+// Only the looking; covers and reading carry on behind it.
+function openLib2() { return new Promise((ok, no) => { const t0 = libAt; openLib(true, true).then(ok, no); const w = setInterval(() => { if (libAt !== t0) { clearInterval(w); ok(); } }, 60); setTimeout(() => { clearInterval(w); ok(); }, 60000); }); }
 // Folders in the list that have been closed. Only how the list looks: what is in them still counts, shows and is searched.
 const CHEV = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
 const shut = new Set((() => { try { const l = JSON.parse(pref('shut', '[]')); return Array.isArray(l) ? l.filter(x => typeof x === 'string') : []; } catch (e) { return []; } })());
@@ -1268,7 +1286,8 @@ function showLibrary(on) { document.body.classList.toggle('library', !!on && (!s
 // because that is the only way a page opened from disk may read a file beside it without asking.
 const NOTES = 'fbanim:notes', NDIR = 'notes|dir', NFILE = 'LuxFolio notes.txt', NVAR = 'LUXFOLIO_NOTES';
 // b notes which PDFs were in the file's lists last time, so that "added here" and "removed there" can be told apart. 
-let nb = { i: '', c: {}, p: {}, b: {} }, ndir = null, beside = false, nproblem = '', noteAsked = false, nq = Promise.resolve();
+// a notes when each PDF's animations were last in the file, m which videos are in step with the folder, mn those added here since
+let nb = { i: '', c: {}, p: {}, b: {}, a: {}, m: {}, mn: {} }, ndir = null, beside = false, nproblem = '', noteAsked = false, nq = Promise.resolve();
 const nid = (k, n) => k + '\n' + n, own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isPic = s => typeof s === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(s);
 const pageNote = (t, at, im) => isPic(im) ? { t, at, im } : { t, at };   // im is a small picture of the page
@@ -1295,7 +1314,7 @@ const allNotes = () => mergeNotes(nb.c, nb.p);
 const docNotes = () => { const d = !shared && !docPriv && storeKey ? allNotes()[storeKey] : null; return d ? d.pages : {}; };
 const countNotes = () => Object.values(allNotes()).reduce((a, d) => a + Object.keys(d.pages).length, 0);
 function keepNotes() {
-  try { if (nb.i || Object.keys(nb.p).length) localStorage.setItem(NOTES, JSON.stringify(nb)); else localStorage.removeItem(NOTES); nproblem = nproblem === 'full' ? '' : nproblem; }
+  try { if (nb.i || Object.keys(nb.p).length || Object.keys(nb.mn).length) localStorage.setItem(NOTES, JSON.stringify(nb)); else localStorage.removeItem(NOTES); nproblem = nproblem === 'full' ? '' : nproblem; }
   catch (e) {   // short of room: the pictures can be drawn again, the words cannot
     try { localStorage.setItem(NOTES, JSON.stringify(nb, (key, v) => key === 'im' ? undefined : v)); nproblem = nproblem === 'full' ? '' : nproblem; } catch (x) { nproblem = 'full'; }
   }
@@ -1385,16 +1404,98 @@ function notesText(docs) {
   }
   return s;
 }
+// ---------- animations in the same file, and their videos and slideshow pictures in a folder beside it ----------
+const AKEY = /^fbanim:([^]+):(\d+)(?::s([12]))?$/, MDIR = 'LuxFolio media';
+animBase = (() => { try { return tidyBase(JSON.parse(pref('animDef', 'null'))); } catch (e) {} })();
+if (shared) animBase = undefined;
+function tidyBase(b) { return b && +b.at ? typeof b.effect === 'string' && b.effect ? { at: +b.at, effect: b.effect, duration: +b.duration || STD.duration, stagger: Math.max(0, +b.stagger || 0) } : { at: +b.at } : undefined; }
+function tidyAnim(d) {
+  const out = {}, str = s => typeof s === 'string' ? s.slice(0, 300) : '', num = (x, d) => Number.isFinite(+x) && x != null ? +x : d;
+  for (const k of Object.keys(d && typeof d === 'object' ? d : {}).sort()) {
+    const s = d[k]; if (!AKEY.test(k) || !s || typeof s !== 'object' || !s.pics || typeof s.pics !== 'object') continue; const pics = {};
+    for (const f of Object.keys(s.pics).sort()) {
+      const p = s.pics[f], q = {}; if (!/^\d+:\d+$/.test(f) || !p || typeof p !== 'object') continue;
+      if (str(p.effect)) q.effect = str(p.effect); if (num(p.delay, 0) > 0) q.delay = num(p.delay, 0);
+      if (p.video && typeof p.video === 'object') q.video = { name: str(p.video.name), sound: !!p.video.sound, loop: p.video.loop !== false, v: num(p.video.v, 0) };
+      else if (p.slides && num(p.slides.count, 0) > 0) q.slides = { count: Math.min(500, num(p.slides.count, 0)), names: (Array.isArray(p.slides.names) ? p.slides.names : []).map(str), every: num(p.slides.every, 3), transition: p.slides.transition === 'fade' ? 'fade' : 'slide', links: (Array.isArray(p.slides.links) ? p.slides.links : []).map(x => num(x, null)), v: num(p.slides.v, 0) };
+      if (Object.keys(q).length) pics[f] = q;
+    }
+    out[k] = { enabled: s.enabled !== false, effect: str(s.effect) || 'auto', duration: num(s.duration, 1), stagger: num(s.stagger, .25), pics, at: num(s.at, 1) || 1 };
+  }
+  return out;
+}
+function localAnim() { const raw = {}; for (const k of Object.keys(localStorage)) if (AKEY.test(k)) try { raw[k] = JSON.parse(localStorage.getItem(k)); } catch (e) {} return tidyAnim(raw); }
+// l here, g in the file, b when it was last in the file: the newer wins, and what one side has thrown away goes from the other
+function mergeAnim(L, G, B) {
+  const out = {};
+  for (const k of [...new Set([...Object.keys(L), ...Object.keys(G)])].sort()) { const l = L[k], g = G[k], b = own(B, k) ? B[k] : 0; if (l && g) out[k] = g.at > l.at ? g : l; else if ((l || g).at > b) out[k] = l || g; }
+  return out;
+}
+const animMarks = A => Object.fromEntries(Object.entries(A).map(([k, s]) => [k, s.at]));
+function applyAnim(A, L) {
+  const open = storeKey + splitKey(split); let mine = false;
+  for (const k of new Set([...Object.keys(L), ...Object.keys(A)])) {
+    if (A[k] === L[k] || (A[k] && L[k] && A[k].at === L[k].at) || (editMode && k === open)) continue;
+    try { if (A[k]) localStorage.setItem(k, JSON.stringify(A[k])); else localStorage.removeItem(k); } catch (e) { console.error(e); } if (k === open) mine = true;
+  }
+  if (mine) freshAnim();
+}
+function freshAnim() { if (!pdf || shared || editMode) return; settings = load(); $('animOn').checked = settings.enabled; forgetVideoURLs(); syncPanel(); rerender(); }
+function takeBase(b) { if (b && b.at > ((animBase || {}).at || 0)) { keepBase(b); if (pdf && !editMode && !localStorage.getItem(storeKey + splitKey(split))) freshAnim(); } }
+// Where each clip belongs in the folder. Names say which PDF and page it is for.
+function mediaPath(ak, f, t, p) {
+  const m = AKEY.exec(ak), j = t ? +t.slice(2) : 0, ext = (/\.[a-z0-9]{1,5}$/i.exec((t ? ((p.slides || {}).names || [])[j] : (p.video || {}).name) || '') || [t ? '.jpg' : '.mp4'])[0].toLowerCase(), at = f.split(':');
+  const dir = (m[1].replace(/\.pdf$/i, '').replace(/[<>:"\/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim() || 'PDF') + ' (' + m[2] + (m[3] ? ' split ' + m[3] : '') + ')';
+  return [dir, 'page ' + at[0] + ' picture ' + (+at[1] + 1) + (t ? ' slide ' + (j + 1) : ' video') + ext];
+}
+function mediaList(A) {
+  const out = [];
+  for (const [ak, s] of Object.entries(A)) for (const [f, p] of Object.entries(s.pics)) for (const t of p.video ? [''] : Array.from({ length: (p.slides || {}).count || 0 }, (_, i) => '#s' + i)) out.push({ k: ak + '|' + f + t, path: mediaPath(ak, f, t, p), v: (p.video || p.slides).v || 0 });
+  return out;
+}
+async function mediaFile(path, make) { let d = await ndir.getDirectoryHandle(MDIR, { create: !!make }); d = await d.getDirectoryHandle(path[0], { create: !!make }); return d.getFileHandle(path[1], { create: !!make }); }
+async function mediaBlob(ak, ft, p) {   // from this browser, or else from the folder
+  const b = await idbDo('readonly', s => s.get(ak + '|' + ft)).catch(() => null); if (b) return b;
+  const i = ft.indexOf('#'), f = i < 0 ? ft : ft.slice(0, i), t = i < 0 ? '' : ft.slice(i);
+  try { if (ndir && await mayWrite(false)) { const x = await (await mediaFile(mediaPath(ak, f, t, p))).getFile(); return new Blob([await x.arrayBuffer()], { type: x.type }); } } catch (e) {}
+  return null;
+}
+async function mediaBytes(f, ft, url) { if (url && /^blob:/.test(url)) return (await fetch(url)).blob(); return mediaBlob(storeKey + splitKey(split), ft, settings.pics[f]); }
+// Beside the viewer, a clip can be shown straight from the folder before it has been allowed to look there.
+const mediaLink = (f, t) => { const p = settings.pics[f]; return beside && p && location.protocol === 'file:' ? [MDIR, ...mediaPath(storeKey + splitKey(split), f, t, p)].map(encodeURIComponent).join('/') : null; };
+async function syncMedia(A) {
+  if (editMode) return;   // nothing is settled until the editor is closed
+  const list = mediaList(A), want = new Set(list.map(x => x.path.join('/'))), have = new Set(await idbDo('readonly', s => s.getAllKeys())); let got = false, bad = null;
+  for (const x of list) {
+    const id = x.path.join('/'); if (own(nb.m, id) && nb.m[id] === x.v && have.has(x.k) && !nb.mn[x.k]) continue;
+    let there = null; try { there = await mediaFile(x.path); } catch (e) { if (e.name !== 'NotFoundError') { bad = e; continue; } }
+    if (have.has(x.k) && (nb.mn[x.k] || !there)) {
+      try { const b = await idbDo('readonly', s => s.get(x.k)), w = await (await mediaFile(x.path, true)).createWritable(); try { await w.write(b); await w.close(); } catch (e) { try { await w.abort(); } catch (y) {} throw e; } } catch (e) { bad = e; continue; }
+    } else if (there) {
+      try { const b = await there.getFile(); await idbDo('readwrite', s => s.put(new Blob([b], { type: b.type || (/slide \d+\.\w+$/.test(x.path[1]) ? 'image/jpeg' : 'video/mp4') }), x.k)); got = true; } catch (e) { bad = e; continue; }
+    } else continue;
+    nb.m[id] = x.v; delete nb.mn[x.k]; keepNotes();
+  }
+  // only what LuxFolio put there itself is ever taken away
+  for (const id of Object.keys(nb.m)) if (!want.has(id)) {
+    const [dn, fn] = id.split('/');
+    try { const root = await ndir.getDirectoryHandle(MDIR), d = await root.getDirectoryHandle(dn); await d.removeEntry(fn).catch(e => { if (e.name !== 'NotFoundError') throw e; }); await root.removeEntry(dn).catch(() => {}); await ndir.removeEntry(MDIR).catch(() => {}); } catch (e) { if (e.name !== 'NotFoundError') { bad = e; continue; } }
+    delete nb.m[id];
+  }
+  keepNotes(); if (got) freshAnim();
+  if (bad) { console.error(bad); toast('Some videos or slideshow pictures could not be copied to the LuxFolio folder'); }
+}
+const animText = A => { const t = Object.entries(A).filter(e => Object.keys(e[1].pics).length).map(([k]) => AKEY.exec(k)[1]); return t.length ? 'Animations set up\n-----------------\n' + [...new Set(t)].join('\n') + '\n\n' : ''; };
 const splitsFor = (docs, lib) => Object.fromEntries(Object.entries(splits).filter(([k]) => own(docs, k) || own(lib, k)).sort());
-const writeFile = (docs, lib) => '// LuxFolio favourites, recents, bookmarks and notes. Read or copy this file as you like, but make changes in LuxFolio.\n//\n'
-  + (listText(lib) + notesText(docs)).split('\n').map(l => ('// ' + l).trimEnd()).join('\n') + '\n' + NVAR + '=(' + JSON.stringify({ v: 2, i: nb.i, docs, pf: (folders.s[1] || {}).n || '', fl: folders, sp: splitsFor(docs, lib), lib, hid: hidden }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ');\n';
+const writeFile = (docs, lib, an) => '// LuxFolio favourites, recents, bookmarks and notes. Read or copy this file as you like, but make changes in LuxFolio.\n//\n'
+  + (listText(lib) + animText(an) + notesText(docs)).split('\n').map(l => ('// ' + l).trimEnd()).join('\n') + '\n' + NVAR + '=(' + JSON.stringify({ v: 2, i: nb.i, docs, pf: (folders.s[1] || {}).n || '', fl: folders, sp: splitsFor(docs, lib), lib, hid: hidden, an, ad: animBase || null }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ');\n';
 const fileFolders = d => d.fl ? tidyFolders(d.fl) : tidyFolders({ at: 1, s: { 1: { n: d.pf } } });   // pf alone is from before there could be several
 function readFileText(text) {
   if (!text.trim()) return null;
   const a = text.lastIndexOf('\n' + NVAR + '=('), b = text.lastIndexOf(');');
   if (a < 0 || b < a) throw new Error('not a notes file');
   const d = JSON.parse(text.slice(a + NVAR.length + 3, b));
-  return { i: String(d.i || ''), docs: tidyDocs(d.docs), fl: fileFolders(d), sp: tidySplits(d.sp), lib: d.lib ? tidyLib(d.lib) : null, hid: tidyHidden(d.hid) };   // lib is missing if an older LuxFolio wrote the file
+  return { i: String(d.i || ''), docs: tidyDocs(d.docs), fl: fileFolders(d), sp: tidySplits(d.sp), lib: d.lib ? tidyLib(d.lib) : null, hid: tidyHidden(d.hid), an: d.an ? tidyAnim(d.an) : null, ad: tidyBase(d.ad) };   // lib is missing if an older LuxFolio wrote the file
 }
 async function mayWrite(ask) {
   const m = { mode: 'readwrite' };
@@ -1402,9 +1503,9 @@ async function mayWrite(ask) {
   if (!ask) return false;
   noteAsked = true; return await ndir.requestPermission(m) === 'granted';
 }
-async function saveTo(dir, docs, lib) {
+async function saveTo(dir, docs, lib, an) {
   const w = await (await dir.getFileHandle(NFILE, { create: true })).createWritable();
-  try { await w.write(writeFile(docs, lib)); await w.close(); } catch (e) { try { await w.abort(); } catch (x) {} throw e; }
+  try { await w.write(writeFile(docs, lib, an)); await w.close(); } catch (e) { try { await w.abort(); } catch (x) {} throw e; }
 }
 // Read the file, add our changes, and write it back only if there were any. One at a time.
 function syncNotes(ask, wipeNotes) {
@@ -1421,12 +1522,14 @@ function syncNotes(ask, wipeNotes) {
     if (got && got.hid.at > hidden.at) { keepHidden(got.hid); libAt = 0; }
     if (got && got.fl.at > folders.at) keepFolders(got.fl);
     const L = await localLib(), G = got && got.lib, M = mergeLib(L, G || {}, G ? nb.b : {});
+    if (got) takeBase(got.ad);
+    const LA = localAnim(), GA = got && got.an, A = mergeAnim(LA, GA || {}, GA ? nb.a : {});
     if (got) takeSplits(got.sp, k => own(docs, k) || own(M, k));
-    if (!got || !G || wipeNotes || JSON.stringify(splitsFor(docs, M)) !== JSON.stringify(got.sp) || Object.keys(sent).length || folders.at > got.fl.at || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G)) await saveTo(ndir, docs, M);
-    nb.b = marksOf(M); if (seen === listsN) listsWait = false;
+    if (!got || !G || !GA || wipeNotes || ((animBase || {}).at || 0) > ((got.ad || {}).at || 0) || JSON.stringify(A) !== JSON.stringify(GA) || JSON.stringify(splitsFor(docs, M)) !== JSON.stringify(got.sp) || Object.keys(sent).length || folders.at > got.fl.at || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G)) await saveTo(ndir, docs, M, A);
+    nb.b = marksOf(M); applyAnim(A, LA); nb.a = animMarks(A); if (seen === listsN) listsWait = false;
     if (await applyLib(M, L)) showRecents();
     nb.c = docs; for (const id of Object.keys(sent)) if (nb.p[id] === sent[id]) delete nb.p[id];
-    nproblem = ''; keepNotes();
+    nproblem = ''; keepNotes(); await syncMedia(A).catch(console.error);
   }).catch(e => { console.error(e); nproblem = 'failed'; }).then(() => { showNotes(); showFix(); });
   return nq;
 }
@@ -1442,6 +1545,7 @@ function loadBeside() {
     beside = true; nb.i = String(d.i); nb.c = tidyDocs(d.docs);
     const f = fileFolders(d); if (f.at > folders.at) keepFolders(f);
     takeSplits(tidySplits(d.sp), k => own(nb.c, k) || (d.lib && own(d.lib, k)));
+    takeBase(tidyBase(d.ad)); if (d.an) { const LA = localAnim(), GA = tidyAnim(d.an); applyAnim(mergeAnim(LA, GA, nb.a), LA); nb.a = animMarks(GA); }
     if (d.lib) {   // take in what is new in the file; what is new here waits until the file can be written
       const L = await localLib(), G = tidyLib(d.lib); if (await applyLib(mergeLib(L, G, nb.b), L)) showRecents();
       nb.b = marksOf(G); const h = tidyHidden(d.hid); if (h.at > hidden.at) keepHidden(h);
@@ -1450,7 +1554,7 @@ function loadBeside() {
   });
 }
 async function startNotes() {
-  try { const d = JSON.parse(localStorage.getItem(NOTES)); if (d && d.p) nb = { i: String(d.i || ''), c: tidyDocs(d.c), p: d.p, b: d.b || {} }; } catch (e) {}
+  try { const d = JSON.parse(localStorage.getItem(NOTES)); if (d && d.p) nb = { i: String(d.i || ''), c: tidyDocs(d.c), p: d.p, b: d.b || {}, a: d.a || {}, m: d.m || {}, mn: d.mn || {} }; } catch (e) {}
   nq = nq.then(async () => {
     try { ndir = await idbDo('readonly', s => s.get(NDIR)) || null; for (let i = 1; i <= DIRMAX; i++) { const d = await idbDo('readonly', s => s.get(dirKey(i))); if (d) dirs[i] = d; } } catch (e) {}
     await loadBeside().catch(console.error);
@@ -1470,7 +1574,7 @@ async function linkNotes() {
   await nq;
   try {   // moving to a folder that already has a different notes file: put the two together
     let got = null; try { got = readFileText(await (await (await dir.getFileHandle(NFILE)).getFile()).text()); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
-    if (got && got.i !== nb.i) { for (const [k, d] of Object.entries(nb.c)) for (const [n, q] of Object.entries(d.pages)) if (!nb.p[nid(k, n)]) nb.p[nid(k, n)] = { title: d.title, ...q }; for (const id of Object.keys(nb.p)) if (nb.p[id].x) delete nb.p[id]; nb.c = {}; nb.b = {}; }
+    if (got && got.i !== nb.i) { for (const [k, d] of Object.entries(nb.c)) for (const [n, q] of Object.entries(d.pages)) if (!nb.p[nid(k, n)]) nb.p[nid(k, n)] = { title: d.title, ...q }; for (const id of Object.keys(nb.p)) if (nb.p[id].x) delete nb.p[id]; nb.c = {}; nb.b = {}; nb.a = {}; nb.m = {}; }
   } catch (e) { console.error(e); nproblem = 'unreadable'; showNotes(); toast('There is a “' + NFILE + '” in that folder that LuxFolio cannot read, so nothing was changed'); return; }
   ndir = dir; nproblem = ''; beside = false;
   try { await idbDo('readwrite', s => s.put(dir, NDIR)); } catch (e) { console.error(e); }
@@ -2225,7 +2329,7 @@ function syncPanel() {
     $('vidAddBtn').textContent = v ? '🎬 Change video…' : '🎬 Replace with video…';
     if (v) { $('vidSound').checked = !!v.sound; $('vidLoop').checked = v.loop !== false; }
   }
-  $('editBtn').classList.toggle('on', editMode);
+  sayEdit();
 }
 function setPic(field, value) {
   if (!selected) return;
@@ -2236,15 +2340,60 @@ function setPic(field, value) {
   const n = selected.n;
   if (field === 'effect') rerender(P => P.n === n, true); else replayVisible();
 }
+// What things were like when the editor was opened, so that everything done since can be taken back.
+let before = null;
+const sameAs = s => JSON.stringify({ ...s, at: 0 });
+function editChanged() { return !!before && (sameAs(settings) !== before.settings || before.media.size > 0 || JSON.stringify(animBase || null) !== before.base); }
+function sayEdit() {
+  if (!editMode) return; $('editCancel').hidden = !editChanged(); $('editWhat').textContent = docTitle;
+  const same = animBase && animBase.effect && ['effect', 'duration', 'stagger'].every(f => animBase[f] === settings[f]);
+  $('baseBtn').textContent = same ? 'Used for every PDF ✓' : 'Use these for every PDF'; $('baseBtn').disabled = !!same; $('baseOff').hidden = !(animBase && animBase.effect);
+  $('carry').hidden = !earlier();
+}
 function toggleEdit(force) {
   if (shared || !pdf || (docPriv && force !== true)) return;
-  editMode = force === true ? false : !editMode; $('panel').hidden = !editMode;
-  document.body.classList.toggle('editing', editMode);
-  if (!editMode) selected = null;
-  syncPanel();
+  const on = force === true ? false : !editMode; if (on === editMode) return;
+  if (on) before = { raw: localStorage.getItem(storeKey + splitKey(split)), settings: sameAs(settings), base: JSON.stringify(animBase || null), media: new Map(), key: storeKey + splitKey(split) };
+  leaveEdit(on); syncPanel();
   const keep = flip ? flip.getCurrentPageIndex() : 0;
   requestAnimationFrame(() => buildBook(keep));
 }
+function leaveEdit(on) {
+  const changed = !on && editChanged(); editMode = !!on; $('panel').hidden = !on; document.body.classList.toggle('editing', editMode);
+  if (!on) { selected = null; before = null; if (changed) syncNotes(!noteAsked); }
+}
+async function cancelEdit() {
+  const b = before; if (!editMode || !b) return;
+  for (const [k, blob] of b.media) await idbDo('readwrite', s => blob ? s.put(blob, k) : s.delete(k)).catch(console.error);
+  for (const k of b.media.keys()) delete nb.mn[k];
+  try { if (b.raw == null) localStorage.removeItem(b.key); else localStorage.setItem(b.key, JSON.stringify({ ...JSON.parse(b.raw), at: Date.now() })); } catch (e) { console.error(e); }
+  keepBase(JSON.parse(b.base) ? { ...JSON.parse(b.base), at: Date.now() } : animBase ? { at: Date.now() } : null);
+  settings = load(); $('animOn').checked = settings.enabled; forgetVideoURLs(); before = { ...b, settings: sameAs(settings), media: new Map(), base: JSON.stringify(animBase || null) };
+  keepNotes(); listsChanged(); toggleEdit(); syncNotes(!noteAsked); toast('Your changes have been taken back');
+}
+function keepBase(b) { animBase = b || undefined; if (b) setPref('animDef', JSON.stringify(b)); else if (!shared) localStorage.removeItem('fbanim:animDef'); }
+// Videos and slideshow pictures: every change goes through here, so that it can be taken back and copied to the LuxFolio folder.
+async function setMedia(k, blob) {
+  if (before && !before.media.has(k)) before.media.set(k, await idbDo('readonly', s => s.get(k)).catch(() => null) || null);
+  if (blob) nb.mn[k] = 1; else delete nb.mn[k]; keepNotes();
+  await idbDo('readwrite', s => blob ? s.put(blob, k) : s.delete(k));
+}
+// The same PDF saved again has a new size, so it starts afresh. Offer what was set up for the last one.
+function earlier() {
+  if (!storeKey || shared || docPriv || Object.keys(settings.pics).length) return null;
+  const m = /^(fbanim:[^]+):\d+$/.exec(storeKey), tail = splitKey(split); if (!m) return null; let best = null;
+  for (const [k, s] of Object.entries(localAnim())) if (k !== storeKey + tail && k.startsWith(m[1] + ':') && /^\d+(:s\d)?$/.test(k.slice(m[1].length + 1)) && (k.match(/:s\d$/) || [''])[0] === tail && Object.keys(s.pics).length && (!best || s.at > best.s.at)) best = { k, s };
+  return best;
+}
+$('carryBtn').onclick = async () => {
+  const e = earlier(); if (!e) return; const to = storeKey + splitKey(split);
+  for (const [f, p] of Object.entries(e.s.pics)) for (const t of p.video ? [''] : Array.from({ length: (p.slides || {}).count || 0 }, (_, i) => '#s' + i)) { const b = await mediaBlob(e.k, f + t, p); if (b) await setMedia(to + '|' + f + t, b); }
+  settings = Object.assign(defaults(), JSON.parse(JSON.stringify(e.s))); save(); $('animOn').checked = settings.enabled; forgetVideoURLs(); syncPanel(); rerender(null, true); book.forEach(drawBoxes); toast('Brought across. Check each page, in case pictures have moved.');
+};
+$('editDone').onclick = () => toggleEdit(true);
+$('editCancel').onclick = () => cancelEdit().catch(console.error);
+$('baseBtn').onclick = () => { keepBase({ at: Date.now(), effect: settings.effect, duration: settings.duration, stagger: settings.stagger }); save(); sayEdit(); toast('Every PDF you haven’t edited will now use these'); };
+$('baseOff').onclick = () => { save(); keepBase({ at: Date.now() }); listsChanged(); sayEdit(); toast('PDFs you haven’t edited are back to the usual animations'); };
 
 // ---------- files ----------
 function download(blob, name) {
@@ -2258,21 +2407,22 @@ function fromB64(b) { const s = atob(b), u = new Uint8Array(s.length); for (let 
 function blobToDataURL(b) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); }); }
 async function saveShareable() {
   if (!pdf) return;
-  const videos = {}; let vbytes = 0;
+  const videos = {}; let vbytes = 0, lost = 0;
   for (const [k, p] of Object.entries(settings.pics)) {
     if (!p.video) continue;
-    try { const u = await videoURL(k); if (!u) continue; const b = await (await fetch(u)).blob(); vbytes += b.size; videos[k] = await blobToDataURL(b); } catch (e) { console.error(e); }
+    try { const b = await mediaBytes(k, k, vidURLs.get(k)); if (!b) { lost++; continue; } vbytes += b.size; videos[k] = await blobToDataURL(b); } catch (e) { console.error(e); }
   }
   const slides = {};
   for (const [k, p] of Object.entries(settings.pics)) {
     if (!p.slides) continue;
     try { const urls = await slideImageURLs(k, p.slides.count); slides[k] = [];
-      for (const u of urls) { const b = await (await fetch(u)).blob(); vbytes += b.size; slides[k].push(await blobToDataURL(b)); } } catch (e) { console.error(e); }
+      for (let i = 0; i < p.slides.count; i++) { const b = await mediaBytes(k, k + '#s' + i, urls[i]); if (!b) { lost++; continue; } vbytes += b.size; slides[k].push(await blobToDataURL(b)); } } catch (e) { console.error(e); }
   }
   if (Object.keys(videos).length || Object.keys(slides).length) toast('Adding videos and slideshow images, ' + (vbytes / 1048576).toFixed(1) + ' MB…');
   // Only what a reader needs: no file names, no history, no searches, no reading position.
   const clean = JSON.parse(JSON.stringify(settings));
-  for (const p of Object.values(clean.pics)) { if (p.video) p.video.name = 'Video'; if (p.slides) delete p.slides.names; }
+  delete clean.at; for (const p of Object.values(clean.pics)) { if (p.video) { p.video.name = 'Video'; delete p.video.v; } if (p.slides) { delete p.slides.names; delete p.slides.v; } }
+  if (lost && !confirm(lost + (lost === 1 ? ' video or slideshow picture' : ' videos or slideshow pictures') + ' could not be found, so the copy would be without ' + (lost === 1 ? 'it' : 'them') + '. Choosing your LuxFolio folder in Settings may bring ' + (lost === 1 ? 'it' : 'them') + ' back. Make the copy anyway?')) return;
   const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, split, videos, slides, pdf: toB64(pdfBytes) };
   const tag = '<script id="embedded" type="application/json">' + JSON.stringify(data).replace(/</g, '\\u003c') + '<\/script>\n';
   const close = '</' + 'body>', pos = SOURCE.lastIndexOf(close);
@@ -2450,29 +2600,29 @@ function showMenu(on) {
 $('menuBtn').onclick = () => showMenu($('menu').hidden);
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn, #clearDlg')) showMenu(false); }, true);
 for (const b of ['editBtn', 'shareBtn']) $(b).addEventListener('click', () => showMenu(false));
-function askClear() { showMenu(false); $('clrHist').checked = true; $('clrFavN').textContent = favKeys.size ? ' (' + favKeys.size + ')' : ''; $('clrNotesN').textContent = countNotes() ? ' (' + countNotes() + ')' : ''; $('clrNotesSay').textContent = 'Every marked page and everything you wrote. This can\'t be undone.'; $('clrFileSay').hidden = !nb.i; $('clrFileSay').textContent = 'History, favourites and notes you clear are removed from your LuxFolio file too.' + (ndir ? '' : ' You will be asked for the folder it is in.'); closeNote();
+function askClear() { showMenu(false); $('clrHist').checked = true; $('clrFavN').textContent = favKeys.size ? ' (' + favKeys.size + ')' : ''; $('clrNotesN').textContent = countNotes() ? ' (' + countNotes() + ')' : ''; $('clrNotesSay').textContent = 'Every marked page and everything you wrote. This can\'t be undone.'; $('clrFileSay').hidden = !nb.i; $('clrFileSay').textContent = 'History, favourites, notes and animations you clear are removed from your LuxFolio file and folder too.' + (ndir ? '' : ' You will be asked for the folder it is in.'); closeNote();
   $('clrLib').checked = false; $('clrNotes').checked = $('clrFav').checked = $('clrWork').checked = $('clrPrefs').checked = false; $('clrGo').disabled = false; $('clearDlg').showModal(); }
 $('clearBtn').onclick = $('clearLink').onclick = askClear;
 $('clrCancel').onclick = () => $('clearDlg').close();
 for (const c of ['clrHist', 'clrFav', 'clrNotes', 'clrLib', 'clrWork', 'clrPrefs']) $(c).onchange = () => { $('clrGo').disabled = !($('clrHist').checked || $('clrFav').checked || $('clrNotes').checked || $('clrLib').checked || $('clrWork').checked || $('clrPrefs').checked); };
 $('clrGo').onclick = async () => {
-  const h = $('clrHist').checked, f = $('clrFav').checked, w = $('clrWork').checked, p = $('clrPrefs').checked, nt = $('clrNotes').checked, lc = $('clrLib').checked, hid = p && (hidden.list.length > 0 || Object.keys(folders.s).length > 0); let left = false;
+  const h = $('clrHist').checked, f = $('clrFav').checked, w = $('clrWork').checked, p = $('clrPrefs').checked, nt = $('clrNotes').checked, lc = $('clrLib').checked, hid = p && (hidden.list.length > 0 || Object.keys(folders.s).length > 0 || !!animBase); let left = false;
   $('clrGo').disabled = true;
   try {
-    if (nt || f || h || hid) left = !await reachFile();   // first, while the click still counts as permission
+    if (nt || f || h || hid || w) left = !await reachFile();   // first, while the click still counts as permission
     if (!left) {
       if (f) await clearFavourites();
       if (h) await clearHistory();
       if (nt) await clearNotes();
-      if (hid) { keepHidden({ at: Date.now(), list: [] }); keepFolders({ at: Date.now(), s: {} }); }
-      if ((f || h || hid) && nb.i) { listsChanged(); await syncNotes(false); if (nproblem) throw new Error('could not update the file'); }
+      if (hid) { keepHidden({ at: Date.now(), list: [] }); keepFolders({ at: Date.now(), s: {} }); keepBase({ at: Date.now() }); }
+      if (w) { if (editMode) leaveEdit(false); await clearWork(); nb.mn = {}; keepNotes(); storeKey = null; if (animBase) keepBase({ at: Date.now() }); }   // the open PDF must not be saved back
+      if ((f || h || hid || w) && nb.i) { listsChanged(); await syncNotes(false); if (nproblem) throw new Error('could not update the file'); }
     }
     if (lc || p) { await clearLib(); libLoaded = Promise.resolve(); }
-    if (w) await clearWork();
     if (p && !(left && hid)) { for (const k of PREFS) localStorage.removeItem(k); for (const i of dirIds()) { delete dirs[i]; await idbDo('readwrite', s => s.delete(dirKey(i))); } await idbDo('readwrite', s => s.delete(GKEY)); }
   } catch (e) { console.error(e); $('clearDlg').close(); toast('Some of it could not be cleared. Please try again.'); return; }
   $('clearDlg').close();
-  if (left) { toast((w || lc || (p && !hid) ? 'Only the rest was cleared. ' : 'Nothing was cleared. ') + 'Your LuxFolio file could not be reached, so its contents are still there.'); if (w || p) setTimeout(() => location.reload(), 2600); return; }
+  if (left) { toast((lc || (p && !hid) ? 'Only the rest was cleared. ' : 'Nothing was cleared. ') + 'Your LuxFolio file could not be reached, so its contents are still there.'); if (p || lc) setTimeout(() => location.reload(), 2600); return; }
   if (w || p || lc) location.reload(); else toast([h, f, nt].filter(Boolean).length > 1 ? 'Cleared' : nt ? 'Bookmarks and notes cleared' : f ? 'Favourites cleared' : 'History cleared');   // start afresh, so nothing still open can be saved back
 };
 $('rememberOn').onchange = async e => { remember = e.target.checked; setPref('remember', remember ? '1' : '0'); if (!remember) { await clearHistory(true).catch(console.error); if (nb.i) { listsChanged(); await syncNotes(true); } toast(nb.i && (nproblem || !ndir) ? 'History cleared here. Choose your LuxFolio folder in Settings to clear it from the file too.' : 'History cleared, and nothing more will be remembered'); } else { histPaused = false; savePage(+$('pageInput').value); } };
@@ -2530,16 +2680,16 @@ $('slidesInput').onchange = async e => {
   const files = [...e.target.files]; e.target.value = ''; const k = selKey(); if (!files.length || !k) return;
   const old = (settings.pics[k] || {}).slides;
   await deleteSlides(k, old && old.count);
-  if ((settings.pics[k] || {}).video) { if (vidURLs.has(k)) { URL.revokeObjectURL(vidURLs.get(k)); vidURLs.delete(k); } idbDo('readwrite', s => s.delete(vkey(k))).catch(() => {}); }
+  if ((settings.pics[k] || {}).video) { if (vidURLs.has(k)) { URL.revokeObjectURL(vidURLs.get(k)); vidURLs.delete(k); } await setMedia(vkey(k), null).catch(() => {}); }
   const urls = []; let stored = true;
   for (let i = 0; i < files.length; i++) {
     const b = new Blob([files[i]], { type: files[i].type || 'image/jpeg' }); urls.push(URL.createObjectURL(b));
-    try { await idbDo('readwrite', s => s.put(b, vkey(k) + '#s' + i)); } catch (err) { stored = false; }
+    try { await setMedia(vkey(k) + '#s' + i, b); } catch (err) { stored = false; }
   }
   if (!stored) toast('Slideshow added for this session only (the browser would not store it)');
   slideURLs.set(k, urls);
   updateVideo(p => { delete p.video;
-    p.slides = { count: files.length, names: files.map(f => f.name), every: (old && old.every) || 3, transition: (old && old.transition) || 'slide', links: [] }; });
+    p.slides = { count: files.length, names: files.map(f => f.name), every: (old && old.every) || 3, transition: (old && old.transition) || 'slide', links: [], v: Date.now() }; });
 };
 $('slDelBtn').onclick = async () => {
   const k = selKey(); if (!k) return;
@@ -2554,23 +2704,23 @@ $('videoInput').onchange = async e => {
   const blob = new Blob([f], { type: f.type || 'video/mp4' });
   if (vidURLs.has(k)) URL.revokeObjectURL(vidURLs.get(k));
   vidURLs.set(k, URL.createObjectURL(blob));
-  try { await idbDo('readwrite', s => s.put(blob, vkey(k))); }
+  try { await setMedia(vkey(k), blob); }
   catch (err) { toast('Video added for this session only (the browser would not store it)'); }
   const oldS = (settings.pics[k] || {}).slides; if (oldS) await deleteSlides(k, oldS.count);
-  updateVideo(p => { delete p.slides; p.video = { name: f.name, sound: false, loop: true }; });
+  updateVideo(p => { delete p.slides; p.video = { name: f.name, sound: false, loop: true, v: Date.now() }; });
 };
 $('vidDelBtn').onclick = async () => {
   const k = selKey(); if (!k) return;
   if (vidURLs.has(k)) { URL.revokeObjectURL(vidURLs.get(k)); vidURLs.delete(k); }
-  try { await idbDo('readwrite', s => s.delete(vkey(k))); } catch (e) {}
+  try { await setMedia(vkey(k), null); } catch (e) {}
   updateVideo(p => { delete p.video; });
 };
 $('vidSound').onchange = e => updateVideo(p => { if (p.video) p.video = Object.assign({}, p.video, { sound: e.target.checked }); });
 $('vidLoop').onchange = e => updateVideo(p => { if (p.video) p.video = Object.assign({}, p.video, { loop: e.target.checked }); });
-$('resetSetBtn').onclick = () => { if (!confirmReset()) return;
-  for (const [k, p] of Object.entries(settings.pics)) if (p.slides) deleteSlides(k, p.slides.count);
-  for (const [k, p] of Object.entries(settings.pics)) if (p.video) { idbDo('readwrite', s => s.delete(vkey(k))).catch(() => {}); if (vidURLs.has(k)) { URL.revokeObjectURL(vidURLs.get(k)); vidURLs.delete(k); } }
-  settings = defaults(); save(); $('animOn').checked = true; selected = null; syncPanel(); rerender(null, true); };
+$('resetSetBtn').onclick = async () => { if (!confirmReset()) return;
+  for (const [k, p] of Object.entries(settings.pics)) if (p.slides) await deleteSlides(k, p.slides.count);
+  for (const [k, p] of Object.entries(settings.pics)) if (p.video) { await setMedia(vkey(k), null).catch(() => {}); if (vidURLs.has(k)) { URL.revokeObjectURL(vidURLs.get(k)); vidURLs.delete(k); } }
+  settings = defaults(); if (!docPriv && storeKey) { localStorage.removeItem(storeKey + splitKey(split)); listsChanged(1500); } $('animOn').checked = true; selected = null; syncPanel(); rerender(null, true); book.forEach(drawBoxes); };
 function confirmReset() { return window.confirm('Reset every picture to the default animation? Any videos and slideshows you added will be removed.'); }
 
 $('pageInput').addEventListener('keydown', e => {
@@ -2585,6 +2735,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('note').hidden) { closeNote(true); return; }
   if (e.key === 'Escape' && !$('menu').hidden) { showMenu(false); return; }
   if (lib) { if (e.key === 'Escape') showLibrary(false); return; }
+  if (e.key === 'Escape' && editMode && !zooming && !document.fullscreenElement) { if (ae && $('panel').contains(ae)) ae.blur(); toggleEdit(true); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && flip) { e.preventDefault(); if (side === 'find') { $('findBox').focus(); $('findBox').select(); } else showSide('find'); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;   // leave the browser's own shortcuts alone
   if (!flip || /SELECT|TEXTAREA/.test(ae.tagName) || (ae.tagName === 'INPUT' && !/checkbox|range/.test(ae.type))) return;

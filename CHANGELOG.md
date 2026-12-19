@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.13.0 – 19 December 2026
+
+- The Library looks for new and deleted PDFs when you come back to LuxFolio, and has a button to look again
+- Edit animations has Done and Cancel changes buttons, and Esc closes it
+- Use these for every PDF sets the starting animations for PDFs you have not edited
+- Animations are kept in the LuxFolio file, and added videos and slideshow pictures in a "LuxFolio media" folder beside it, so they come back if the browser is cleared
+- A PDF saved again under the same name can take on the animations from the earlier version
+- The Edit animations button in Settings no longer turns unreadable while in use
+
 ## 1.12.0 – 19 December 2026
 
 - Names and Inside PDFs are now part of the search box, on Recent, Favourites and Library
