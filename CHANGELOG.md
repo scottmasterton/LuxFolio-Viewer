@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.0 – 19 December 2026
+
+- Search inside every PDF in the Library, with the matching lines shown; click one to open the PDF at that page with the words marked
+- The PDFs are read once, only after you ask, and what is kept can be cleared with the Library covers
+
 ## 1.9.0 – 18 December 2026
 
 - PDFs saved as two-page spreads can be split into single pages that turn properly, including ones with a wraparound cover

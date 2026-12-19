@@ -47,7 +47,7 @@ function idb() {
   return idbP;
 }
 async function idbDo(mode, fn) { const db = await idb(); return new Promise((res, rej) => {
-  const tx = db.transaction('v', mode), q = fn(tx.objectStore('v')); tx.oncomplete = () => res(q && q.result); tx.onerror = () => rej(tx.error); }); }
+  const tx = db.transaction('v', mode), q = fn(tx.objectStore('v')); tx.oncomplete = () => res(q && q.result); tx.onerror = tx.onabort = () => rej(tx.error); }); }
 const vkey = k => storeKey + splitKey(split) + '|' + k;
 async function videoURL(k) {
   if (vidURLs.has(k)) return vidURLs.get(k);
@@ -184,7 +184,7 @@ async function openFile(file, handle) {
     const old = !splits[wanted.key] && split; let n = savedPage(wanted.key); await moveRec(wanted.key, sKey).catch(console.error); if (old) { n = samePage(n, raw, pdf); renumber(sKey, raw, pdf); } if (n > 1 && n <= pdf.numPages) goToPdfPage(n);
   }
   const to = goAfter; goAfter = null;
-  if (to && (to.k === sKey || to.name === file.name || (wanted && wanted.key === to.k))) goToPdfPage(moved ? moved(to.n) : to.n);
+  if (to && (to.k === sKey || to.name === file.name || (wanted && wanted.key === to.k))) { if (to.q) landOn(to.n, to.q).catch(console.error); else goToPdfPage(moved ? moved(to.n) : to.n); }
   markFav(); showNotes(); syncNotes(false); addRecent(sKey, file.name, handle);
 }
 let moved = null;   // set while a PDF is opened if its spreads have just been split for the first time
@@ -250,8 +250,11 @@ function takeSplits(sp, has) { let n = 0; for (const [k, q] of Object.entries(sp
 const pageSize = async (doc, n) => { const v = (await doc.getPage(n)).getViewport({ scale: 1 }); return { w: v.width, h: v.height }; };
 // A single front page with sheets behind it exactly twice as wide and just as tall can only be spreads. Anything less certain is left alone.
 async function lookForSpreads(doc) {
-  const N = doc.numPages, pick = [...new Set([1, 2, 3, 4, 5, ...[.25, .4, .5, .6, .75].map(f => Math.round(N * f)), N - 1, N])].filter(n => n >= 1 && n <= N), sz = [];
-  for (const n of pick) sz.push(await pageSize(doc, n));
+  const sz = []; for (const n of someOf(doc.numPages)) sz.push(await pageSize(doc, n));
+  return judge(sz);
+}
+const someOf = N => [...new Set([1, 2, 3, 4, 5, ...[.25, .4, .5, .6, .75].map(f => Math.round(N * f)), N - 1, N])].filter(n => n >= 1 && n <= N);
+function judge(sz) {
   const a = sz[0], rest = sz.slice(1), dbl = rest.filter(q => Math.abs(q.h / a.h - 1) < .04 && Math.abs(q.w / a.w - 2) < .1).length, one = rest.filter(q => Math.abs(q.h / a.h - 1) < .04 && Math.abs(q.w / a.w - 1) < .05).length;
   return { wide: sz.some(q => q.w > q.h * 1.1), sure: dbl > 0 && dbl + one === rest.length && dbl >= rest.length / 2 };
 }
@@ -269,13 +272,17 @@ function halfPage(page, right) {
   };
   return new Proxy(page, { get: (t, k) => k in own ? own[k] : typeof t[k] === 'function' ? t[k].bind(t) : t[k] });
 }
-async function splitDoc(raw, m) {
-  const N = raw.numPages, sz = await Promise.all(Array.from({ length: N }, (_, i) => pageSize(raw, i + 1)));
+function pageMap(sz, m) {
+  const N = sz.length;
   const tall = sz.filter(q => q.w > q.h).map(q => q.w / q.h).sort((a, b) => a - b), mid = tall[tall.length >> 1] || 9;
   const isPair = q => q.w > q.h && q.w / q.h > mid * .72 && q.w / q.h < mid * 1.4, map = [], wrap = m === 2 && isPair(sz[0]);
   if (wrap) map.push({ o: 1, r: true });
   for (let o = wrap ? 2 : 1; o <= N; o++) if (isPair(sz[o - 1])) map.push({ o, r: false }, { o, r: true }); else map.push({ o, r: null });
   if (wrap) map.push({ o: 1, r: false });
+  return map;
+}
+async function splitDoc(raw, m) {
+  const map = pageMap(await Promise.all(Array.from({ length: raw.numPages }, (_, i) => pageSize(raw, i + 1))), m);
   const first = o => map.findIndex(q => q.o === o) + 1;
   const own = {
     raw, map, numPages: map.length,
@@ -456,15 +463,22 @@ function fold(str) {
   map.push(str.length);
   return { out, map };
 }
-async function pageText(doc, n) {
-  if (textCache.has(n)) return textCache.get(n);
-  const page = await doc.getPage(n), tc = await page.getTextContent(), vp = page.getViewport({ scale: 1 });
+// A page's words, in reading order, with the parts they came from
+function textOf(tc) {
   let text = ''; const parts = [];
   for (const it of tc.items) {
     if (typeof it.str !== 'string') continue;
     if (it.str) parts.push({ a: text.length, b: text.length + it.str.length, it, font: (tc.styles[it.fontName] || {}).fontFamily || 'sans-serif' });
     text += it.str + (it.hasEOL ? '\n' : '');
   }
+  return { text, parts };
+}
+// a word may be split across two lines with a hyphen, and spaces may be line breaks
+const phraseRe = q => new RegExp(q.split(/\s+/).map(w => [...w].map(c => c.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&')).join('(?:[-\\u00ad]\\s*\\n\\s*)?')).join('\\s+'), 'gu');
+async function pageText(doc, n) {
+  if (textCache.has(n)) return textCache.get(n);
+  const page = await doc.getPage(n), tc = await page.getTextContent(), vp = page.getViewport({ scale: 1 });
+  const { text, parts } = textOf(tc);
   const t = Object.assign({ text, parts, vp }, fold(text));
   if (doc === pdf) textCache.set(n, t);
   return t;
@@ -488,8 +502,7 @@ async function runFind() {
   const run = ++findRun, doc = pdf, q = fold($('findBox').value.trim()).out, list = $('findList'), info = $('findInfo');
   hits = []; hitNow = -1; list.innerHTML = ''; info.textContent = ''; book.forEach(drawHits);
   if (!doc || q.length < 2) { if (q) info.textContent = 'Type at least two letters.'; return; }
-  // a word may be split across two lines with a hyphen, and spaces may be line breaks
-  const re = new RegExp(q.split(/\s+/).map(w => [...w].map(c => c.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&')).join('(?:[-\\u00ad]\\s*\\n\\s*)?')).join('\\s+'), 'gu');
+  const re = phraseRe(q);
   let letters = 0, pages = 0;
   for (let n = 1; n <= doc.numPages; n++) {
     let t; try { t = await pageText(doc, n); } catch (e) { if (run === findRun) console.error(e); continue; }
@@ -508,14 +521,17 @@ async function runFind() {
     : !hits.length ? 'Nothing found.'
     : hits.length + (hits.length === 1 ? ' match on ' : ' matches on ') + pages + (pages === 1 ? ' page' : ' pages') + (hits.length > 1 ? '. Enter goes to the next one.' : '.');
 }
-function addHitRow(i, n, text, a, b) {
-  const row = document.createElement('button'), tt = document.createElement('span'), tp = document.createElement('span'), mk = document.createElement('mark');
-  const tidy = x => x.replace(/\s+/g, ' ');
-  let s = Math.max(0, a - 32), e = Math.min(text.length, b + 46);
+function snippet(tt, text, a, b, before = 32, after = 46) {
+  const mk = document.createElement('mark'), tidy = x => x.replace(/\s+/g, ' ');
+  let s = Math.max(0, a - before), e = Math.min(text.length, b + after);
   while (s > 0 && s < a && /\S/.test(text[s - 1])) s++;
   while (e < text.length && e > b && /\S/.test(text[e])) e--;
-  mk.textContent = tidy(text.slice(a, b)); tt.className = 'tt'; tp.className = 'tp'; tp.textContent = n;
+  mk.textContent = tidy(text.slice(a, b));
   tt.append((s ? '…' : '') + tidy(text.slice(s, a)), mk, tidy(text.slice(b, e)) + (e < text.length ? '…' : ''));
+}
+function addHitRow(i, n, text, a, b) {
+  const row = document.createElement('button'), tt = document.createElement('span'), tp = document.createElement('span');
+  tt.className = 'tt'; tp.className = 'tp'; tp.textContent = n; snippet(tt, text, a, b);
   row.append(tt, tp); row.onclick = () => goHit(i); $('findList').appendChild(row);
 }
 function goHit(i) {
@@ -545,7 +561,7 @@ function drawHits(P, bi) {
 
 // ---------- history: recent magazines and the page reached, and favourites ----------
 // Kept in this browser and, if you choose, in the LuxFolio file. Never recorded by a shareable copy, and never written into one.
-const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders', 'shut'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders', 'shut', 'inside', 'libIn'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
 const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
 let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
@@ -676,9 +692,9 @@ async function moveRec(oldKey, k) {
 }
 let findAgain = null;   // the magazine being looked for after its file was moved
 const lostKeys = new Set(); let goAfter = null;   // PDFs not found in the folder; the page to show once a PDF is open
-async function openRecent(rec, page) {
-  goAfter = page ? { k: rec.key, name: rec.name, n: page } : null;
-  if (pdf && rec.key === storeKey && priv === docPriv) { showLibrary(false); return; }
+async function openRecent(rec, page, q) {
+  goAfter = page ? { k: rec.key, name: rec.name, n: page, q } : null;
+  if (pdf && rec.key === storeKey && priv === docPriv) { showLibrary(false); if (q) landOn(page, q).catch(console.error); return; }
   if (lostKeys.delete(rec.key)) { chooseFile(rec); return; }
   const ask = { mode: 'read' }; let h = null, may = false;   // the browser asks before an old file is read again
   try {
@@ -780,6 +796,7 @@ async function forgetDir(id) {
   keepShut(d => idOf(d) === String(id)); await loadLib(); libPause(); lib.done = lib.done.filter(i => i !== id); lib.items = lib.items.filter(x => idOf(x.path) !== String(id)); libAt = 0; if (idOf(libDir) === String(id)) libDir = '';
   const stay = new Set(lib.items.map(x => x.key)); for (const k of Object.keys(lib.seen)) if (!stay.has(k)) { delete lib.seen[k]; libTried.delete(k); }
   await keepLib(); for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))) if (!stay.has(k.slice(COV.length))) await idbDo('readwrite', s => s.delete(k));
+  await dropText(k => !stay.has(k));
 }
 async function removeDir(id) {
   const name = dirName(id); await forgetDir(id); delete dirs[id]; setFolder(id); await idbDo('readwrite', s => s.delete(dirKey(id)));
@@ -836,7 +853,7 @@ async function clearFavourites() {
 async function clearWork() {
   for (const k of Object.keys(localStorage)) if (k.startsWith('fbanim:') && k !== POS && k !== NOTES && k !== SPL && !PREFS.includes(k)) localStorage.removeItem(k);
   const keys = await idbDo('readonly', s => s.getAllKeys());
-  for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV) && k !== NDIR && !String(k).startsWith(LDIR) && k !== GKEY && !String(k).startsWith(COV) && k !== LIST) await idbDo('readwrite', s => s.delete(k));
+  for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV) && k !== NDIR && !String(k).startsWith(LDIR) && k !== GKEY && !String(k).startsWith(COV) && !String(k).startsWith(TXT) && !String(k).startsWith(SNP) && k !== LIST) await idbDo('readwrite', s => s.delete(k));
 }
 // ---------- the library: everything in the PDF folders ----------
 // Names, folders and covers are kept in this browser so it opens quickly. Folders are only ever read.
@@ -853,7 +870,7 @@ const upOf = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) :
 const keepLib = () => idbDo('readwrite', s => s.put({ seen: lib.seen, items: lib.items.map(({ handle, ...x }) => x), done: lib.done }, LIST)).catch(() => {});
 async function clearLib() {
   libPause(); lib = { items: [], seen: {}, done: [] }; libDir = ''; libAt = 0; libTried.clear(); keepShut(() => true);
-  await idbDo('readwrite', s => s.delete(rangeOf(COV))); await idbDo('readwrite', s => s.delete(LIST));
+  stopReading(); localStorage.removeItem('fbanim:inside'); await idbDo('readwrite', s => s.delete(rangeOf(COV))); await idbDo('readwrite', s => s.delete(LIST)); await dropText(() => true);
 }
 function libPause() { libRun++; libSay = ''; }
 const loadLib = () => libLoaded = libLoaded || (async () => {
@@ -870,6 +887,7 @@ async function openLib(ask) {
   libAsk = dirIds().filter(i => !got.includes(i)); if (!got.length) { drawLib(); return; }
   if (Date.now() - libAt > 4000 || libGot !== got.join() || !lib.items.some(x => x.handle)) await scanLib(run, got); else drawLib();
   if (run === libRun) drawCovers(run);
+  readAll().catch(console.error);
 }
 async function scanLib(run, ids) {
   const found = [], gone = []; let left = 50000; if (!lib.items.length) { libSay = 'look'; drawLib(); }
@@ -892,7 +910,7 @@ async function scanLib(run, ids) {
   const sig = l => l.map(x => x.path + '|' + x.key).sort().join('\n'), done = [...new Set([...lib.done, ...ids.filter(i => !gone.includes(i))])].filter(i => dirs[i]).sort(), same = lib.done.join() === done.join() && sig(lib.items) === sig(found);
   lib = { items: found, seen, done }; libAt = now; libSay = ''; libGone = gone; libGot = ids.join();
   if (/\//.test(libDir) && !found.some(x => inDir(upOf(x.path), libDir))) libDir = '';
-  if (!same) { keepLib(); for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))) if (!own(seen, k.slice(COV.length))) await idbDo('readwrite', s => s.delete(k)); }
+  if (!same) { keepLib(); for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))) if (!own(seen, k.slice(COV.length))) await idbDo('readwrite', s => s.delete(k)); await dropText(k => !own(seen, k)); }
   if (run === libRun) drawLib();
 }
 // Folders in the list that have been closed. Only how the list looks: what is in them still counts, shows and is searched.
@@ -944,10 +962,10 @@ function drawLib() {
     tree.append(r);
   }
   foldTree(); tree.scrollTop = top;
-  const q = libQ.toLowerCase(), list = (q || !libDir ? once : lib.items).filter(x => q ? niceName(x.name).toLowerCase().includes(q) : !libDir || inDir(upOf(x.path), libDir));
+  const deep = inside && !!libQ, q = libQ.toLowerCase(), list = deep ? [] : (q || !libDir ? once : lib.items).filter(x => q ? niceName(x.name).toLowerCase().includes(q) : !libDir || inDir(upOf(x.path), libDir));
   const when = x => Math.max(x.mod, lib.seen[x.key] || 0); list.sort($('libSort').value === 'az' ? (a, b) => byName(a.name, b.name) : (a, b) => when(b) - when(a) || byName(a.name, b.name));
-  $('libName').textContent = q ? 'Matches for “' + libQ + '”' : libDir ? say1(libDir) : 'All PDFs'; $('libHead').hidden = !n; countLib(list, q);
-  const grid = $('libGrid'); if (libSee) libSee.disconnect(); grid.innerHTML = '';
+  $('libName').textContent = q ? 'Matches for “' + libQ + '”' : libDir ? say1(libDir) : 'All PDFs'; $('libHead').hidden = !n; if (!deep) countLib(list, q); $('libSortL').hidden = deep; sayReading();
+  const grid = $('libGrid'); if (libSee) libSee.disconnect(); grid.innerHTML = ''; grid.classList.toggle('inside', deep);
   const says = [], tell = (text, ...btns) => says.push([text, btns]), lost = lostDirs(), again = lost.map(i => ['Choose “' + dirName(i) + '”…', () => useFolder(i)]);
   if (!ids.length && !lost.length) tell('Choose the main folder you keep your PDFs in, and everything in it will appear here, sorted into your own folders. You can add more folders in Settings.', ['Choose your PDF folder…', () => useFolder()]);
   else if (lost.length) tell('LuxFolio used to look in ' + quoted(lost) + '. Choose ' + (lost.length > 1 ? 'them' : 'it') + ' again to see those PDFs here.', ...again);
@@ -955,17 +973,19 @@ function drawLib() {
   if (libGone.length) tell(quoted(libGone) + ' can’t be reached just now. Check that the drive is connected, or that its cloud app is running.');
   if (libSay === 'look') tell('Looking in ' + quoted(ids) + '…');
   else if (ids.length && !n && !libAsk.length && !libGone.length) tell('There are no PDFs in ' + quoted(ids) + ' yet. Save one there, or in a folder inside it, and it will appear here.');
-  else if (n && !list.length) tell(q ? 'Nothing in your library has that in its name.' : 'There are no PDFs in this folder yet.');
+  else if (n && !list.length && !deep) tell(q ? 'Nothing in your library has that in its name.' : 'There are no PDFs in this folder yet.');
   for (const [text, btns] of says) {
     const d = document.createElement('div'); d.className = 'none' + (n && list.length ? ' bar' : ''); d.textContent = text; if (btns.length) d.append(document.createElement('br'));
     for (const [label, go] of btns) { const b = document.createElement('button'); b.className = 'primary'; b.textContent = label; b.onclick = go; d.append(b); } grid.append(d);
   }
-  libSee = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { libSee.unobserve(e.target); fillCard(e.target); } }, { root: $('drop'), rootMargin: '600px' });
+  libSee = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { libSee.unobserve(e.target); fillCard(e.target); if (e.target.fill && !e.target.filled) e.target.fill(3).catch(console.error); } }, { root: $('drop'), rootMargin: '600px' });
   for (const x of list) { const c = libCard(x, q); grid.append(c); libSee.observe(c); }
+  if (deep && n) drawInside(); else insideRun++;
 }
 let libSee = null; const FOLDER = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2.2 2.5h8.3A1.5 1.5 0 0 1 21 9v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/></svg>';
 let libShown = 0, libLeft = 0;
 function countLib(list, q) {
+  if (inside && libQ) return;
   if (list) libShown = list.length; const s = n => n + (n === 1 ? ' PDF' : ' PDFs');
   $('libCount').textContent = s(libShown) + (!libQ && libDir && lib.items.some(x => inDir(upOf(x.path), libDir) && upOf(x.path).length > libDir.length) ? ', including the folders inside' : '') + (libLeft > 3 ? ' · making covers, ' + libLeft + ' to go' : '');
 }
@@ -1034,10 +1054,157 @@ async function drawCovers(run) {
     catch (e) { if (e && e.name === 'PasswordException') d = { cover: '', bad: 'locked' }; else { d = { cover: '', bad: 'bad' }; keep = !!(e && e.name === 'InvalidPDFException'); } }
     if (isHidden(x.path) || !own(lib.seen, x.key)) continue;
     if (keep) try { await idbDo('readwrite', s => s.put(d, COV + x.key)); } catch (e) {}
-    for (const c of $('libGrid').querySelectorAll('.rcard')) if (c.dataset.key === x.key) putCover(c, d);
+    for (const c of $('libGrid').querySelectorAll('.rcard, .ihit')) if (c.dataset.key === x.key) putCover(c, d);
     libLeft = todo.size; if (run === libRun) countLib();
   }
   if (run === libRun) { libLeft = 0; countLib(); }
+}
+// ---------- searching inside every PDF in the library ----------
+// Only once asked for. Each PDF is read once, and its words are kept, squeezed, in this browser: one copy folded for matching and
+// one as written for showing. Searches themselves are never kept, and none of it goes into the LuxFolio file or a shareable copy.
+const TXT = 'txt|', SNP = 'txs|', FF = '\f';
+let inside = pref('libIn', '') === '1', reading = 0, readDone = 0, readTotal = 0, readFull = false; const readTried = new Set();
+const readState = () => pref('inside', '');   // '' not asked for, on, or pause
+const squeeze = s => new Response(new Blob([s]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+const unsqueeze = b => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+const foldAll = s => s.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2010-\u2014]/g, '-').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+async function dropText(gone) {
+  for (const k of [...wordCache.keys()]) if (gone(k)) { wordLen -= wordCache.get(k).length; wordCache.delete(k); } if (found) { for (const k of [...found.by.keys()]) if (gone(k)) found.by.delete(k); }
+  for (const pre of [TXT, SNP]) for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(pre)))) if (gone(k.slice(pre.length))) { readTried.delete(k.slice(pre.length)); await idbDo('readwrite', s => s.delete(k)); }
+}
+const stopReading = () => { if (reading % 2) reading++; };   // odd while reading
+async function readText(file, worker) {
+  const CH = 262144, tr = new pdfjsLib.PDFDataRangeTransport(file.size, new Uint8Array(await file.slice(0, CH).arrayBuffer()));
+  tr.requestDataRange = (a, b) => { file.slice(a, b).arrayBuffer().then(x => tr.onDataRange(a, new Uint8Array(x)), () => task.destroy()); };
+  const task = pdfjsLib.getDocument({ range: tr, length: file.size, rangeChunkSize: CH, disableAutoFetch: true, disableStream: true, isEvalSupported: false, worker, verbosity: 0 });
+  const soon = p => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('took too long')), 40000); })]).finally(() => clearTimeout(t)); };
+  try {
+    const doc = await soon(task.promise), pages = [], sz = []; let chars = 0;
+    for (let n = 1; n <= doc.numPages; n++) {
+      let text = '', size = sz[sz.length - 1] || [595, 842];
+      try { const page = await soon(doc.getPage(n)), v = page.getViewport({ scale: 1 }); size = [Math.round(v.width * 10) / 10, Math.round(v.height * 10) / 10]; text = textOf(await soon(page.getTextContent())).text.replace(/\f/g, ' '); page.cleanup(); } catch (e) { if (n === 1 && e.message === 'took too long') throw e; }   // one bad page does not spoil the rest
+      pages.push(text); sz.push(size); chars += text.length; if (chars > 3e7) break;
+    }
+    return { pages, sz, words: pages.some(p => p.trim().length > 1) };
+  } finally { task.destroy().catch(() => {}); }
+}
+async function readAll() {
+  if (readState() !== 'on' || !window.CompressionStream || readFull) { sayReading(); return; }
+  const have = new Set((await idbDo('readonly', s => s.getAllKeys(rangeOf(TXT)))).map(k => k.slice(TXT.length))), once = libOnce();
+  const todo = once.filter(x => x.handle && !have.has(x.key) && !readTried.has(x.key)).sort((a, b) => b.mod - a.mod);
+  if (reading % 2) return;   // already at it: anything new is picked up at the end
+  readTotal = once.length; readDone = once.filter(x => have.has(x.key)).length; if (!todo.length) { sayReading(); return; }
+  if (reading % 2) return; const run = ++reading, live = () => run === reading && readState() === 'on'; sayReading();
+  const lane = async () => {
+    let worker = null, used = 0;
+    while (todo.length && live()) {
+      const x = todo.shift(); readTried.add(x.key);
+      if (!worker || used++ > 40) { if (worker) { worker.destroy(); worker.port0.terminate(); } const w = new Worker(pdfjsLib.GlobalWorkerOptions.workerSrc); worker = new pdfjsLib.PDFWorker({ port: w }); worker.port0 = w; used = 0; }
+      let rec = null, asIs = null;
+      try { const r = await readText(await x.handle.getFile(), worker), all = r.pages.join(FF); rec = { n: r.pages.length, sz: r.sz, words: r.words }; if (r.words) { rec.f = await squeeze(foldAll(all)); asIs = await squeeze(all); } }
+      catch (e) { if (e && e.name === 'PasswordException') rec = { n: 0, sz: [], locked: true }; else if (e && e.name === 'InvalidPDFException') rec = { n: 0, sz: [], bad: true }; }
+      if (!live()) { readTried.delete(x.key); break; }
+      if (rec && !isHidden(x.path) && own(lib.seen, x.key)) try {
+        if (asIs) await idbDo('readwrite', s => s.put(asIs, SNP + x.key));
+        await idbDo('readwrite', s => s.put(rec, TXT + x.key));
+        if (!live() || isHidden(x.path) || !own(lib.seen, x.key)) for (const pre of [TXT, SNP]) await idbDo('readwrite', s => s.delete(pre + x.key));   // cleared or hidden meanwhile
+        else if (found && inside && libQ === found.q) { await checkOne(x, found); drawSoon(); }
+      } catch (e) { console.warn(e); readFull = true; stopReading(); }
+      readDone++; sayReading();
+    }
+    if (worker) { worker.destroy(); worker.port0.terminate(); }
+  };
+  await Promise.all([lane(), lane()]);
+  if (run === reading) { reading++; if (found && inside && libQ) drawSoon(); await readAll(); }
+  sayReading();
+}
+function sayReading() {
+  const box = $('libRead'), [say, btn] = box.children, n = libOnce().length, st = readState(), busy = reading % 2 === 1; box.hidden = !inside || !n || listTab !== 'lib'; box.classList.toggle('ask', !st);
+  for (const [id, on] of [['modeName', !inside], ['modeIn', inside]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
+  $('libFind').placeholder = inside ? 'Search inside your PDFs' : 'Search your library'; if (box.hidden) return;
+  btn.hidden = false;
+  if (!window.CompressionStream) { say.textContent = 'This browser is too old to search inside your PDFs.'; btn.hidden = true; }
+  else if (readFull) { say.textContent = 'There is no more room in this browser, so only ' + readDone + ' of your ' + readTotal + ' PDFs can be searched inside.'; btn.hidden = true; }
+  else if (!st) { say.textContent = 'To search inside your PDFs, LuxFolio has to read them all once and keep their words in this browser. ' + (n > 200 ? 'With ' + n + ' PDFs that may take a while, but you can carry on using LuxFolio meanwhile. ' : '') + 'Hidden folders are left out, and “Clear saved details” removes it all.'; btn.textContent = 'Start reading'; }
+  else if (st === 'pause') { say.textContent = 'Reading is paused' + (readTotal ? ', with ' + readDone + ' of ' + readTotal + ' PDFs done' : '') + '. You can search the ones that have been read.'; btn.textContent = 'Carry on'; }
+  else if (busy) { say.textContent = 'Reading your PDFs: ' + readDone + ' of ' + readTotal + ' done. You can search those now and carry on using LuxFolio.'; btn.textContent = 'Pause'; }
+  else box.hidden = true;
+}
+$('libRead').lastElementChild.onclick = () => { const st = readState(); setPref('inside', st === 'on' ? 'pause' : 'on'); if (st === 'on') { stopReading(); sayReading(); } else { readTried.clear(); openLib(true); } };
+function setInside(on) { inside = on; setPref('libIn', on ? '1' : ''); drawLib(); $('libFind').focus(); }
+$('modeName').onclick = () => setInside(false); $('modeIn').onclick = () => setInside(true);
+
+const wordCache = new Map(); let wordLen = 0, found = null, insideRun = 0, insideT = 0, drawT = 0, showN = 30;
+async function wordsOf(k) {
+  const c = wordCache.get(k); if (c) return c;
+  const rec = await idbDo('readonly', s => s.get(TXT + k)); if (!rec) return null;
+  const w = { f: rec.f ? await unsqueeze(rec.f) : '', sz: rec.sz, none: !rec.words && !rec.locked && !rec.bad, locked: !!rec.locked }; w.length = w.f.length;
+  if (wordLen + w.length < 1.5e8 && !wordCache.has(k)) { wordCache.set(k, w); wordLen += w.length; }
+  return w;
+}
+async function checkOne(x, F) {
+  const w = await wordsOf(x.key); if (!w) return; if (w.none) F.none.add(x.key); if (w.locked) F.locked.add(x.key);
+  const re = phraseRe(F.f); if (!w.f || !re.test(w.f)) return;
+  const at = []; let total = 0;
+  w.f.split(FF).forEach((t, i) => { let m, c = 0; re.lastIndex = 0; while (c < 1000 && re.exec(t)) c++; if (c) { at.push([i + 1, c]); total += c; } });
+  if (total) F.by.set(x.key, { x, total, at, sz: w.sz });
+}
+async function findInside(q) {
+  const run = ++insideRun, F = found = { q, run, f: foldAll(q).trim(), by: new Map(), rows: new Map(), none: new Set(), locked: new Set(), done: false }; showN = 30;
+  if (F.f.length < 2) { F.short = true; F.done = true; drawInside(); return; }
+  const items = libOnce(); let last = performance.now();
+  for (let i = 0; i < items.length; i += 16) {
+    await Promise.all(items.slice(i, i + 16).map(x => checkOne(x, F).catch(console.warn))); if (run !== insideRun) return;
+    if (performance.now() - last > 250) { last = performance.now(); drawInside(); await new Promise(r => setTimeout(r)); if (run !== insideRun) return; }
+  }
+  F.done = true; drawInside();
+}
+const drawSoon = () => { if (drawT) return; drawT = setTimeout(() => { drawT = 0; if (inside && libQ && listTab === 'lib') drawInside(); }, 400); };
+// What pages a sheet is shown as: the same number, or two if its PDF is split
+function pageLabel(k, sz, n) {
+  const s = sz.map(q => ({ w: q[0], h: q[1] })), m = splits[k] ? splits[k].m : s.length > 1 && judge(someOf(s.length).map(i => s[i - 1])).sure ? 1 : 0; if (!m) return 'Page ' + n;
+  const at = []; pageMap(s, m).forEach((q, i) => { if (q.o === n) at.push(i + 1); }); return at.length < 2 ? 'Page ' + (at[0] || n) : 'Pages ' + at[0] + (at[1] === at[0] + 1 ? '–' : ' and ') + at[1];
+}
+function drawInside() {
+  const grid = $('libGrid'), q = libQ; if (!inside || !q || listTab !== 'lib') return;
+  $('libName').textContent = 'Inside your PDFs: “' + q + '”';
+  if (!found || found.q !== q || (!found.done && found.run !== insideRun)) { $('libCount').textContent = readState() ? 'searching…' : ''; clearTimeout(insideT); insideT = setTimeout(() => { if (inside && libQ === q) findInside(q).catch(console.error); }, 220); return; }
+  const F = found, list = [...F.by.values()].filter(r => own(lib.seen, r.x.key) && !isHidden(r.x.path)).sort((a, b) => b.total - a.total || byName(a.x.name, b.x.name)), hits = list.reduce((s, r) => s + r.total, 0);
+  $('libCount').textContent = F.short ? '' : (hits ? hits + (hits === 1 ? ' match in ' : ' matches in ') + list.length + (list.length === 1 ? ' PDF' : ' PDFs') : F.done ? '' : 'searching…') + (hits && !F.done ? ' so far' : '');
+  for (const c of [...grid.children]) if (c.classList.contains('ihit') || c.classList.contains('tail')) c.remove();
+  for (const r of list.slice(0, showN)) { let c = F.rows.get(r.x.key); if (!c || c.total !== r.total) { c = insideRow(r, F); F.rows.set(r.x.key, c); } grid.append(c); if (!c.filled) libSee.observe(c); }
+  const tail = (text, label, go) => { const d = document.createElement('div'); d.className = 'tail'; d.textContent = text; if (label) { const b = document.createElement('button'); b.textContent = label; b.onclick = go; d.append(b); } grid.append(d); };
+  if (list.length > showN) tail(list.length - showN + ' more PDFs have this in them.', 'Show more', () => { showN += 50; drawInside(); });
+  if (F.short) { tail('Type at least two letters.'); return; }
+  if (!F.done) return;
+  if (!list.length && readState()) tail((reading % 2 || readState() !== 'on' ? 'None of the PDFs read so far have' : 'None of your PDFs have') + ' that in them.' + (/\s/.test(q.trim()) ? ' The words are looked for together, in that order, so try fewer of them.' : ''));
+  const named = libOnce().filter(x => niceName(x.name).toLowerCase().includes(q.toLowerCase())).length; if (named) tail(named + (named === 1 ? ' PDF has' : ' PDFs have') + ' this in the name.', 'Show ' + (named === 1 ? 'it' : 'them'), () => setInside(false));
+  const no = F.none.size, lk = F.locked.size, pdfs = n => n + (n === 1 ? ' PDF' : ' PDFs');
+  if (no || lk) tail('Not searched: ' + [no ? pdfs(no) + ' with no text, probably scanned pages' : '', lk ? pdfs(lk) + ' that need' + (lk === 1 ? 's' : '') + ' a password' : ''].filter(Boolean).join(', and ') + '.');
+}
+function insideRow(r, F) {
+  const x = r.x, name = niceName(x.name), row = document.createElement('div'), go = document.createElement('button'), cov = document.createElement('span'), bl = document.createElement('span'), ib = document.createElement('div'), it = document.createElement('button'), iw = document.createElement('div'), box = document.createElement('div');
+  row.className = 'ihit'; row.dataset.key = x.key; row.total = r.total; go.className = 'go'; go.tabIndex = -1; go.setAttribute('aria-hidden', 'true'); cov.className = 'cover'; bl.className = 'blank'; cov.append(bl); go.append(cov); ib.className = 'ib'; it.className = 'it'; it.textContent = name; it.title = x.name; iw.className = 'iw';
+  iw.textContent = [crumbs(upOf(x.path)), r.total + (r.total === 1 ? ' match' : ' matches')].filter(Boolean).join(' · ');
+  const open = n => { if (!priv && lib.seen[x.key]) { lib.seen[x.key] = 0; keepLib(); } const y = lib.items.find(i => i.key === x.key) || x; openRecent({ key: y.key, name: y.name, title: name, pages: 0, path: bare(y.path), handle: y.handle || null }, n, F.q); };
+  go.onclick = it.onclick = () => open(r.at[0][0]); ib.append(it, iw, box); row.append(go, ib);
+  row.fill = async max => {
+    row.filled = true; const b = await idbDo('readonly', s => s.get(SNP + x.key)); if (!b) return; const pages = (await unsqueeze(b)).split(FF); box.innerHTML = ''; let shown = 0;
+    for (const [n] of r.at) {
+      const t = fold(pages[n - 1] || ''), re = phraseRe(F.f), label = pageLabel(x.key, r.sz, n); let m;
+      while (shown < max && (m = re.exec(t.out))) { shown++; const s = document.createElement('button'), p = document.createElement('span'), tx = document.createElement('span'); s.className = 'is'; p.className = 'p'; p.textContent = label; tx.className = 's'; snippet(tx, pages[n - 1], t.map[m.index], t.map[m.index + m[0].length - 1] + 1, 70, 90); s.append(p, tx); s.onclick = () => open(n); box.append(s); }
+      if (shown >= max) break;
+    }
+    if (r.total > shown && max < 60) { const b = document.createElement('button'); b.className = 'more'; b.textContent = r.total <= 60 ? 'Show all ' + r.total : 'Show the first 60 of ' + r.total; b.onclick = () => row.fill(60).catch(console.error); box.append(b); }
+  };
+  return row;
+}
+// Open at sheet n with the search panel showing the same words
+async function landOn(n, q) {
+  const doc = pdf; showSide('find', false); $('findBox').value = q; $('findBox').blur(); await new Promise(r => setTimeout(r, 340));   // the page is laid out again beside the panel
+  if (doc !== pdf || !flip) return; const at = doc.raw ? samePage(n, doc.raw, doc) : n, bi = book.findIndex(P => P.n === at); if (bi >= 0 && !visibleIdx().includes(bi)) { flip.turnToPage(bi); settle(); }
+  const here = $('pageInput').value; await runFind(); if (doc !== pdf || $('findBox').value !== q || $('pageInput').value !== here) return;   // moved on meanwhile
+  const i = hits.findIndex(h => (doc.map ? doc.map[h.n - 1].o : h.n) === n); if (i >= 0) goHit(i);
 }
 let hideDir = '';
 function hideAsk(d, x, y) {
@@ -1050,6 +1217,7 @@ async function hideFolder(d) {
   keepShut(s => inDir(s, d)); if (libDir && inDir(libDir, d)) libDir = ''; hideAsk('');
   for (const x of gone) if (!stay.has(x.key)) { delete lib.seen[x.key]; libTried.delete(x.key); }
   drawLib(); await keepLib(); for (const x of gone) if (!stay.has(x.key)) await idbDo('readwrite', s => s.delete(COV + x.key)).catch(() => {});
+  await dropText(k => !stay.has(k));
 }
 async function showFolder(d) {
   setHidden(hidden.list.filter(h => h !== d)); lib.done = lib.done.filter(i => i !== +idOf(d)); libAt = 0;   // what was in it is not new
