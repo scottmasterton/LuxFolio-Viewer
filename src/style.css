@@ -26,7 +26,9 @@
   #privTag:not([hidden]) ~ #themeBtn { margin-left: 0; }
   #themeBtn .moon, :root.light #themeBtn .sun { display: none; } :root.light #themeBtn .moon { display: block; }
   #guideGrp { position: absolute; right: 16px; bottom: 14px; }
-  @media (max-width: 1440px) { body.loaded #guideGrp { position: static; } }
+  @media (max-width: 1700px) { body.loaded #guideGrp { position: static; } }
+  @media (max-width: 1600px) { body.loaded footer .w { display: none; } }
+  @media (max-width: 1320px) { body.loaded footer button { padding-left: 8px !important; padding-right: 8px !important; } body.loaded #sizeGrp input { width: 74px; } }
   body.shared.cover .covok { display: flex !important; }
   #coverLayer { position: fixed; inset: 0; z-index: 2147483000; border: 0; background: radial-gradient(ellipse at center, var(--bg1) 0%, var(--bg2) 100%); }
   #coverLayer.off { visibility: hidden; pointer-events: none; }
@@ -262,7 +264,8 @@
   .rcard.gone .go { opacity: .35; }
   #fixBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; max-width: 760px; padding: 12px 16px; background: var(--bar); border: 1px solid var(--edge2); border-radius: 12px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
   #fixSay { overflow-wrap: anywhere; } #fixBar .fb { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; } #fixBar button { background: var(--soft); font-size: 13.5px; }
-  #splitSel { width: 100%; margin-top: 8px; font-size: 13.5px; padding: 7px 8px; }
+  #sizeGrp[hidden] { display: none; } #sizeGrp label { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 11px; font-size: 14px; color: var(--ink); } #sizeGrp input { width: 120px; cursor: pointer; } #splitGrp button { padding: 8px 10px; }
+  .grp.off { opacity: .42; } .grp.off button, .grp.off input { opacity: 1; cursor: default; }
   #menu .fold { margin: 8px 0 12px; font-size: 14px; } #menu .fold b { font-weight: 500; } #menu .fold small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; } #menu .fold .wide { justify-content: center; font-size: 13px; }
   #recentList { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
   #recents .rh label { display: flex; align-items: center; gap: 8px; margin: 0 4px 0 14px; font-size: 12.5px; color: var(--muted); } #recents .rh input { width: 130px; cursor: pointer; }

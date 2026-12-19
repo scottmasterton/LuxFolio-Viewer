@@ -224,7 +224,7 @@ async function openBytes(bytes, name, sKey, given) {
   const at = sKey ? Math.min(savedPage(sKey), pdf.numPages) : 1;
   await layOut(at); if (sKey) keepSplit(); saySplit();
   if (at > 1) toast('Picked up at page ' + at + '. Press Home for the cover.');
-  else if (split && moved) toast('The two-page spreads in this PDF are shown as single pages. You can change that in Settings.');
+  else if (split && moved) toast('The two-page spreads in this PDF are shown as single pages. You can change that with the icons in the bottom bar.');
   return true;
 }
 
@@ -302,18 +302,36 @@ function samePage(n, from, to) {
   if (!to.map) return q.o;
   return to.map.findIndex(x => x.o === q.o && x.r === q.r) + 1 || to.map.findIndex(x => x.o === q.o) + 1;
 }
-// Carry the place reached, bookmarks and notes over to the new page numbers.
+// Carry the place reached, bookmarks and notes over to the new page numbers. halves remembers, until LuxFolio is closed, which
+// side of a sheet each note was on, so that looking at the spreads whole and splitting them again leaves every note where it was.
+const halves = new Map();
 function renumber(k, from, to) {
   const p = positions(); if (p[k]) { p[k] = { n: samePage(p[k].n, from, to), t: Date.now() }; writePositions(p); }
-  const d = allNotes()[k]; if (!d) return; const out = {}; let same = true;
-  for (const n of Object.keys(d.pages).sort((a, b) => a - b)) { const m = samePage(+n, from, to); if (m !== +n) same = false; out[m] = out[m] ? [out[m], d.pages[n].t].filter(Boolean).join('\n') : d.pages[n].t; }
+  const d = allNotes()[k]; if (!d) return; const out = {}, add = (m, t) => { out[m] = out[m] ? [out[m], t].filter(Boolean).join('\n') : t; }; let same = true;
+  const was = !from.map && to.map && halves.get(k), joined = from.map && !to.map ? {} : null;
+  for (const n of Object.keys(d.pages).sort((a, b) => a - b)) {
+    const t = d.pages[n].t, m = samePage(+n, from, to);
+    if (joined) (joined[m] = joined[m] || { parts: [] }).parts.push({ r: (from.map[n - 1] || {}).r, t });
+    if (was && was[n] && was[n].t === t) { same = false; for (const p of was[n].parts) add(to.map.findIndex(q => q.o === +n && q.r === p.r) + 1 || m, p.t); continue; }
+    if (m !== +n) same = false; add(m, t);
+  }
+  if (joined) { for (const m of Object.keys(joined)) joined[m].t = out[m]; halves.set(k, joined); }
   if (same) return;
   for (const n of Object.keys(d.pages)) setNote(k, n, null);
   for (const n of Object.keys(out)) setNote(k, n, out[n], d.title);
 }
+// The bar keeps its shape: the layout buttons and the size slider stay put, and go dim where they have nothing to do.
 function saySplit() {
-  $('splitRow').hidden = !wide || shared; $('splitSel').value = split;
-  $('splitSay').textContent = split ? 'Each wide sheet is shown as two pages. Your PDF is not changed.' : 'Some pages in this PDF are wider than they are tall.';
+  const body = document.body.classList, shelf = !body.contains('loaded') || body.contains('library'), can = wide && !shared && !shelf, sizes = shelf && !$('recents').hidden;
+  $('splitGrp').classList.toggle('off', !can); $('splitGrp').title = can || shelf ? '' : 'For PDFs with two-page spreads';
+  for (const b of $('splitGrp').children) { const on = can && +b.dataset.split === split; if (!can && b === document.activeElement) b.blur(); b.disabled = !can; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  $('sizeGrp').hidden = !body.contains('loaded') && !sizes; $('sizeGrp').classList.toggle('off', !sizes); if (!sizes && $('coverSize') === document.activeElement) $('coverSize').blur(); $('coverSize').disabled = !sizes;
+}
+let splitWant = null;
+async function chooseLayout(m) {   // quick clicks end up at the last one
+  const busy = splitWant !== null; splitWant = m; if (busy) return;
+  try { while (splitWant !== split) { const w = splitWant, doc = pdf; await setSplit(w); if (doc === pdf || (split !== w && splitWant === w)) break; } }
+  catch (e) { console.error(e); toast('Those pages could not be split'); } finally { splitWant = null; }
 }
 async function setSplit(m) {
   if (!pdf || shared || m === split) return;
@@ -323,7 +341,7 @@ async function setSplit(m) {
   closeNote(); setAuto(false); showZoom(false); if (editMode) toggleEdit(true); selected = null; resetFind(); forgetVideoURLs();
   const n = samePage(at, doc, to); if (!docPriv) renumber(storeKey, doc, to);
   split = m; pdf = to; settings = load(); await layOut(n); syncPanel(); keepSplit(); saySplit(); showNotes(); if (!docPriv) { listsChanged(); syncNotes(false); addRecent(storeKey, fileName, docHandle); }
-  toast((m ? 'Split into single pages' : 'Showing the spreads as they are') + (had ? '. The animations you set up are kept for when you switch back.' : ''));
+  toast((m === 2 ? 'Split, with a wraparound cover' : m ? 'Split into single pages' : 'Showing the spreads as they are') + (had ? '. The animations you set up are kept for when you switch back.' : ''));
 }
 // Work out the page shape, then build the book open at page n.
 async function layOut(n) {
@@ -647,7 +665,7 @@ async function showRecents() {
   for (const old of all.splice(9)) idbDo('readwrite', s => s.delete(RECENT + old.key)).catch(() => {});
   $('recents').hidden = !all.length && !favs.length && !dirIds().length; noHandle = [...all, ...favs].some(x => !x.handle); showFix();
   const inLib = listTab === 'lib' && !$('recents').hidden, inFav = listTab === 'fav', list = inFav ? favs : all;
-  $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('hd', !$('recents').hidden); $('drop').classList.toggle('lib', inLib); $('libPane').hidden = !inLib; $('libFind').hidden = !dirIds().length; libTab(); sizeSlider(inLib);
+  $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('hd', !$('recents').hidden); $('drop').classList.toggle('lib', inLib); $('libPane').hidden = !inLib; $('libFind').hidden = !dirIds().length; libTab(); sizeSlider(inLib); saySplit();
   for (const [id, on] of [['tabRecent', !inFav && !inLib], ['tabFav', inFav], ['tabLib', inLib]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
   box.innerHTML = ''; if (inLib) { for (const c of $('libGrid').querySelectorAll('.rcard')) paintStar(c.querySelector('.star'), favKeys.has(c.dataset.key), c.title); return; }
   if (!list.length) {
@@ -1235,7 +1253,7 @@ async function chooseFile(rec) {
   }
   $('fileInput').click();
 }
-function showLibrary(on) { document.body.classList.toggle('library', !!on && (!shared || cover)); if (on) { showRecents(); if (listTab === 'lib') openLib(false); } else { hideAsk(''); libPause(); } }
+function showLibrary(on) { document.body.classList.toggle('library', !!on && (!shared || cover)); if (on) { showRecents(); if (listTab === 'lib') openLib(false); } else { hideAsk(''); libPause(); } saySplit(); }
 
 // ---------- bookmarks and notes ----------
 // c is what the notes file held when it was last read, p the changes not yet written to it, i the file's own number.
@@ -1664,7 +1682,7 @@ function playTurn() {
 // ---------- auto-play ----------
 let auto = false, autoT = 0, autoEvery = Math.max(2, Math.min(120, +pref('autoEvery', 6) || 6)), autoLoop = pref('autoLoop', '1') !== '0';
 function setAuto(on) {
-  auto = !!on && !!flip; $('autoBtn').textContent = auto ? '⏸ Auto-play' : '▶ Auto-play';
+  auto = !!on && !!flip; $('autoBtn').firstChild.data = auto ? '⏸' : '▶';
   $('autoBtn').classList.toggle('on', auto); $('autoBtn').setAttribute('aria-pressed', auto); armAuto();
 }
 function armAuto(ms) { clearTimeout(autoT); if (auto) autoT = setTimeout(autoTurn, ms || autoEvery * 1000); }
@@ -2360,7 +2378,7 @@ $('fileInput').onchange = e => { openFile(e.target.files[0]); e.target.value = '
 $('prevArrow').onclick = () => flip && flip.flipPrev();
 $('nextArrow').onclick = () => flip && flip.flipNext();
 $('backCover').onchange = () => { if (pdf) buildBook(0); };
-$('splitSel').onchange = e => setSplit(+e.target.value).catch(x => { console.error(x); toast('Those pages could not be split'); });
+for (const b of $('splitGrp').children) b.onclick = () => chooseLayout(+b.dataset.split);
 $('animOn').onchange = e => { settings.enabled = e.target.checked; save(); rerender(); book.forEach(drawBoxes); };
 $('editBtn').onclick = () => toggleEdit();
 $('shareBtn').onclick = saveShareable;

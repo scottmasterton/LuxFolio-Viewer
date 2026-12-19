@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.0 – 19 December 2026
+
+- The three ways to show two-page spreads are now icons in the bottom bar, beside Settings
+- The cover size slider has moved to the bottom bar
+- Notes return to their own side of a spread after looking at it whole and splitting it again
+
 ## 1.10.0 – 19 December 2026
 
 - Search inside every PDF in the Library, with the matching lines shown; click one to open the PDF at that page with the words marked
