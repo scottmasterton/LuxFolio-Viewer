@@ -16,7 +16,8 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 
 ## What it does
 
-- Magazine style with soft covers, or Book style as a hardback with a choice of cover colours and backgrounds
+- Magazine style with soft covers, or Book style as a hardback with a choice of cover colours and backgrounds, remembered for each PDF
+- Click a photo to fill the screen with it
 - Glossy or matte paper, with a shaded spine
 - Table of contents, page thumbnails and search
 - Zoom up to 400% that stays sharp

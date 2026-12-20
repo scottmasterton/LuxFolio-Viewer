@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.15.0 – 20 December 2026
+
+- Click a photo to fill the screen with it, and use the arrow keys to go through the rest; a picture across two pages is shown whole
+- Each PDF remembers its own look: magazine or book, cover colour and background. The opening screen sets how new PDFs open
+- Choose how many PDFs the Recent list shows, or have it fill the screen; the last 60 are remembered
+- Settings can switch photo clicks off, so that a click always turns the page
+
 ## 1.14.0 – 20 December 2026
 
 - Book now looks like a hardback: cover boards around the pages, a hinge down the cover, and a cover that swings open with its board

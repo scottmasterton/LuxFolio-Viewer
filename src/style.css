@@ -163,7 +163,7 @@
     white-space: nowrap;
   }
   button:hover:not(:disabled), .btn:hover { background: var(--soft); }
-  button:disabled { opacity: .35; cursor: default; }
+  button:disabled { opacity: .35; cursor: default; } #recN:disabled { opacity: .45; }
   button.primary, .btn.primary { background: var(--accent); color: var(--on); font-weight: 600; }
   button.primary:hover, .btn.primary:hover { background: var(--acc2); }
   button.on { background: var(--accent); color: var(--on); font-weight: 600; }
@@ -233,6 +233,14 @@
     border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; font-size: 16px; pointer-events: auto; z-index: 7; }
   .vbtn:hover:not(:disabled) { background: rgba(0,0,0,.75); }
   /* clickable links from the PDF (index entries, buttons, web links) */
+  #photo { position: fixed; inset: 0; z-index: 900; background: #0b0a09; color: #efe6dc; touch-action: none; user-select: none; -webkit-user-select: none; animation: phin .22s ease-out; } #photo[hidden] { display: none; } @keyframes phin { from { opacity: 0; } }
+  #photoBox { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; } #photoBox > * { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; display: block; animation: phin .28s ease-out; }
+  #photo button { position: absolute; width: 52px; height: 52px; padding: 0; justify-content: center; border-radius: 50%; background: rgba(20,17,15,.72); color: #efe6dc; transition: opacity .35s; } #photo button:hover:not(:disabled) { background: #000; } #photo button:disabled { opacity: .25; }
+  #photo .pn { top: 50%; margin-top: -26px; } #photoPrev { left: 18px; } #photoNext { right: 18px; } #photoX { right: 18px; top: 18px; }
+  #photoSay { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 7px 14px; border-radius: 10px; background: rgba(20,17,15,.72); font-size: 13.5px; transition: opacity .35s; } #photoSay:empty { display: none; }
+  #photo.idle { cursor: none; } #photo.idle button:not(:focus-visible), #photo.idle #photoSay { opacity: 0; }
+  #stage.onphoto .page { cursor: zoom-in; } .phbtn { display: none; } body.photos:not(.editing) .phbtn { position: absolute; z-index: 9; bottom: 14px; width: 38px; height: 38px; padding: 0; display: flex; justify-content: center; border-radius: 50%; background: rgba(18,15,13,.72); color: #efe6dc; opacity: 0; transition: opacity .2s; }
+  body.photos .page:hover .phbtn, .phbtn:focus-visible { opacity: 1 !important; } .phbtn:hover { background: #000 !important; } @media (hover: none) { body.photos .phbtn { opacity: .6 !important; } } @media (prefers-reduced-motion: reduce) { #photo, #photoBox > * { animation: none; } }
   .plink { position: absolute; z-index: 8; cursor: pointer; border-radius: 3px; transition: background .15s; }
   .plink:hover { background: rgba(217,163,91,.18); box-shadow: 0 0 0 1px rgba(217,163,91,.45); }
   body.editing .plink { display: none; }
@@ -290,6 +298,7 @@
   #sizeGrp[hidden] { display: none; } #sizeGrp label { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 11px; font-size: 14px; color: var(--ink); } #sizeGrp input { width: 120px; cursor: pointer; } #splitGrp button { padding: 8px 10px; }
   .grp.off, .grp > .off { opacity: .42; } .grp.off button, .grp.off input { opacity: 1; cursor: default; }
   #menu .fold { margin: 8px 0 12px; font-size: 14px; } #menu .fold b { font-weight: 500; } #menu .fold small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; } #menu .fold .wide { justify-content: center; font-size: 13px; }
+  .rcard[hidden] { display: none; }
   #recentList { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
   #recents .rh label { display: flex; align-items: center; gap: 8px; margin: 0 4px 0 14px; font-size: 12.5px; color: var(--muted); } #recents .rh input { width: 130px; cursor: pointer; }
   .rcard { position: relative; width: calc(var(--cover, 420px) * .78 + 16px); max-width: 88vw; }

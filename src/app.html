@@ -143,6 +143,13 @@
   <div class="grp edit-only" id="sizeGrp" hidden><label>Size <input type="range" id="coverSize" min="160" max="800" step="20" value="420" aria-label="Cover size"></label></div>
   <div class="grp edit-only covok" id="guideGrp"><button id="guideBtn" title="How to use LuxFolio">Guide</button></div>
 </footer>
+<div id="photo" role="dialog" aria-modal="true" aria-label="Photo" hidden>
+  <div id="photoBox"></div>
+  <button id="photoPrev" class="pn" title="Previous photo (left arrow)" aria-label="Previous photo"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 5l-7 7 7 7"/></svg></button>
+  <button id="photoNext" class="pn" title="Next photo (right arrow)" aria-label="Next photo"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 5l7 7-7 7"/></svg></button>
+  <button id="photoX" title="Back to the page (Esc)" aria-label="Back to the page"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+  <span id="photoSay" role="status"></span>
+</div>
 <div id="menu" role="dialog" aria-label="Settings" hidden>
   <h4>Look</h4>
   <div class="row edit-only"><span>Style</span><span class="pair"><button data-bind="magazine" title="Soft covers (M switches)">Magazine</button><button data-bind="book" title="Stiff covers (M switches)">Book</button></span></div>
@@ -151,6 +158,12 @@
     <div class="row"><span>Behind</span><span class="pair"><button data-back="plain" title="The plain background">Plain</button><button data-back="blur" title="A soft blur of the cover">Blur</button><button data-back="grey" title="A pale grey">Grey</button></span></div>
   </div>
   <div class="row"><span>Finish</span><span class="pair"><button data-fin="glossy" title="G switches">Glossy</button><button data-fin="matte" title="G switches">Matte</button></span></div>
+  <label class="opt" title="Click a photo on a page and it fills the screen. Elsewhere on the page, a click still turns it."><input type="checkbox" id="photoOn" checked> Click a photo to fill the screen</label>
+  <div class="edit-only">
+    <h4>Recent list</h4>
+    <div class="row"><label for="recN">Show</label><span><input type="number" id="recN" min="1" max="60" step="1" style="width:58px"> PDFs</span></div>
+    <label class="opt"><input type="checkbox" id="recFill"> <span>Fill the screen<br><small style="color:var(--muted)">Shows as many as fit. LuxFolio remembers your last 60, even when fewer are showing.</small></span></label>
+  </div>
   <h4>Auto-play</h4>
   <div class="row"><span>Turn the page every</span><span><input type="number" id="autoEvery" min="2" max="120" step="1" style="width:58px" aria-label="Seconds per page"> seconds</span></div>
   <label class="opt"><input type="checkbox" id="autoLoop"> Start again after the last page</label>

@@ -4,7 +4,7 @@
 // Snapshot of this file, taken before anything changes, so a shareable copy can be written later.
 // Anything a browser extension has slipped into the page is left out.
 const SOURCE = (() => {
-  const d = document.documentElement.cloneNode(true), ours = /^(main|panel|menu|clearDlg|note|toast|pdfworker|embedded)$/;
+  const d = document.documentElement.cloneNode(true), ours = /^(main|panel|photo|menu|clearDlg|note|toast|pdfworker|embedded)$/;
   for (const a of [...d.attributes]) if (a.name !== 'lang') d.removeAttribute(a.name);
   for (const c of [...d.children]) if (!/^(HEAD|BODY)$/.test(c.tagName)) c.remove();
   const body = d.querySelector('body'); for (const a of [...body.attributes]) body.removeAttribute(a.name);
@@ -137,16 +137,33 @@ function setFinish(f, keep) {
   if (keep !== false && !shared) { try { localStorage.setItem('fbanim:finish', finish); } catch (e) {} }
 }
 // Book: stiff covers that swing open. Magazine: soft covers that turn like every other page.
+// What PDFs that have not been opened before start with is chosen on the opening screen. After that each PDF keeps its own.
+var defLook = { b: 'magazine', c: 'auto', g: 'plain' };
 let binding = 'magazine';
 try { binding = localStorage.getItem('fbanim:binding') || 'magazine'; } catch (e) {}
+function keepLook(f, v) { if (shared) return; if (pdf) { keepSplit(); return; } defLook[f] = v; try { localStorage.setItem({ b: 'fbanim:binding', c: 'fbanim:cloth', g: 'fbanim:backing' }[f], v); } catch (e) {} }
+function pickDefault(b) { defLook.b = b; if (!shared) try { localStorage.setItem('fbanim:binding', b); } catch (e) {} if (!pdf) setBinding(b, false); paintPick(); }
+function paintPick() {
+  const b = pdf || !defLook ? defLook.b : binding, mag = b === 'magazine'; $('pickBook').classList.toggle('on', !mag); $('pickMag').classList.toggle('on', mag);
+  $('pickBook').setAttribute('aria-pressed', !mag); $('pickMag').setAttribute('aria-pressed', mag);
+  $('pickText').textContent = 'New PDFs open as a ' + b + '.'; $('pickText').title = $('pickMag').parentElement.title = 'How new PDFs open. Those you have opened before keep the look you last gave them.';
+}
+const tidyLook = l => l && typeof l === 'object' && (l.b === 'book' || l.b === 'magazine') ? { b: l.b, c: isHex(l.c) ? l.c.toLowerCase() : 'auto', g: l.g === 'blur' || l.g === 'grey' ? l.g : 'plain' } : null;
+const lookNow = () => ({ b: binding, c: cloth, g: backing });
+// The look this PDF had last time, or that of an earlier export of the same file.
+function lookFor(k) {
+  if (splits[k] && splits[k].l) return splits[k].l; const name = k.replace(/:\d+$/, ''); let best = null;
+  for (const [o, q] of Object.entries(splits)) if (q.l && o.replace(/:\d+$/, '') === name && (!best || q.at > best.at)) best = q;
+  return best ? best.l : null;
+}
+function wearLook(k, given) { const l = (given && !(splits[k] && splits[k].l) ? given : lookFor(k)) || defLook; setBinding(l.b, false); setCloth(l.c, false); setBacking(l.g, false); }
+let lookGiven = null;
 function setBinding(b, keep) {
   binding = b === 'magazine' ? 'magazine' : 'book';
   const mag = binding === 'magazine';
   document.querySelectorAll('[data-bind]').forEach(b => { b.classList.toggle('on', b.dataset.bind === binding); b.setAttribute('aria-pressed', b.dataset.bind === binding); });
-  $('bookLook').hidden = mag; $('pickBook').classList.toggle('on', !mag); $('pickMag').classList.toggle('on', mag);
-  $('pickBook').setAttribute('aria-pressed', !mag); $('pickMag').setAttribute('aria-pressed', mag);
-  $('pickText').textContent = 'Open a PDF to read it as a ' + binding + '.';
-  if (keep !== false && !shared) { try { localStorage.setItem('fbanim:binding', binding); } catch (e) {} }
+  $('bookLook').hidden = mag; paintPick();
+  if (keep !== false) keepLook('b', binding);
 }
 // ---------- hardback ----------
 // The cover colour and what lies behind the book. 'auto' takes the colour from the PDF's own cover.
@@ -154,13 +171,14 @@ const CLOTHS = [['auto', 'Matched to the cover'], ['#b9ad9c', 'Linen'], ['#2f4a3
 var cloth = 'auto', backing = 'plain', tone = null, toneRun = 0, boardsNow = null;
 const isHex = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c), hard = () => binding === 'book';
 try { const c = localStorage.getItem('fbanim:cloth'), b = localStorage.getItem('fbanim:backing'); if (isHex(c)) cloth = c; if (b === 'blur' || b === 'grey') backing = b; } catch (e) {}
+defLook = { b: binding === 'book' ? 'book' : 'magazine', c: cloth, g: backing };
 function setCloth(c, keep) {
-  cloth = isHex(c) ? c.toLowerCase() : 'auto'; if (keep !== false && !shared) { try { localStorage.setItem('fbanim:cloth', cloth); } catch (e) {} } paintCloth();
+  cloth = isHex(c) ? c.toLowerCase() : 'auto'; if (keep !== false) keepLook('c', cloth); paintCloth();
 }
 function setBacking(b, keep) {
   backing = b === 'blur' || b === 'grey' ? b : 'plain'; document.body.classList.toggle('back-blur', backing === 'blur'); document.body.classList.toggle('back-grey', backing === 'grey');
   document.querySelectorAll('[data-back]').forEach(x => { x.classList.toggle('on', x.dataset.back === backing); x.setAttribute('aria-pressed', x.dataset.back === backing); });
-  if (keep !== false && !shared) { try { localStorage.setItem('fbanim:backing', backing); } catch (e) {} }
+  if (keep !== false) keepLook('g', backing);
 }
 function paintCloth() {
   const c = isHex(cloth) ? cloth : tone || '#3a3734', v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), st = document.body.style;
@@ -248,6 +266,7 @@ async function openFile(file, handle) {
   const sKey = 'fbanim:' + file.name + ':' + file.size;
   const wanted = findAgain; findAgain = null; docHandle = handle || null; closeNote();
   const before = wanted && wanted.key !== sKey && wanted.name === file.name ? splits[wanted.key] : null;
+  lookGiven = wanted && wanted.key !== sKey && splits[wanted.key] ? splits[wanted.key].l : null;
   if (!await openBytes(bytes, file.name, sKey, before ? before.m : 0)) return;
   const raw = pdf.raw || pdf;
   if (wanted && !docPriv && wanted.key !== sKey && (wanted.name === file.name || wanted.pages === pdf.numPages || wanted.pages === raw.numPages)) {   // found again under a new name
@@ -293,6 +312,7 @@ async function openBytes(bytes, name, sKey, given) {
   hideProgress();
   document.body.classList.add('loaded');
   const at = sKey ? Math.min(savedPage(sKey), pdf.numPages) : 1;
+  if (sKey && !shared) wearLook(sKey, lookGiven); lookGiven = null;
   await layOut(at); if (sKey) keepSplit(); saySplit();
   if (at > 1) toast('Picked up at page ' + at + '. Press Home for the cover.');
   else if (split && moved) toast('The two-page spreads in this PDF are shown as single pages. You can change that with the icons in the bottom bar.');
@@ -305,14 +325,14 @@ async function openBytes(bytes, name, sKey, given) {
 // first sheet a cover wrapped round: its right half is the front and its left half goes to the very end.
 let split = 0, wide = false;
 const SPL = 'fbanim:splits', splitKey = m => m ? ':s' + m : '';   // animations are kept apart for each way of showing a PDF
-const tidySplits = d => { const out = {}; for (const [k, q] of Object.entries(d && typeof d === 'object' ? d : {})) if (/^fbanim:[^]+:\d+$/.test(k) && q && [0, 1, 2].includes(q.m)) out[k] = { m: q.m, at: +q.at || 0 }; return out; };
+const tidySplits = d => { const out = {}; for (const [k, q] of Object.entries(d && typeof d === 'object' ? d : {})) if (/^fbanim:[^]+:\d+$/.test(k) && q && [0, 1, 2].includes(q.m)) { const l = tidyLook(q.l); out[k] = l ? { m: q.m, at: +q.at || 0, l } : { m: q.m, at: +q.at || 0 }; } return out; };
 let splits = (() => { try { return shared ? {} : tidySplits(JSON.parse(localStorage.getItem(SPL))); } catch (e) { return {}; } })();   // how each PDF's pages are numbered, so bookmarks and places keep their meaning
 function writeSplits() { try { if (Object.keys(splits).length) localStorage.setItem(SPL, JSON.stringify(splits)); else localStorage.removeItem(SPL); } catch (e) {} }
 const hasNotes = k => !!allNotes()[k];
 function keepSplit() {
-  const k = storeKey, was = splits[k]; if (shared || docPriv || !k || (was ? was.m === split : !split)) return;
-  if (!remember && !favKeys.has(k) && !hasNotes(k)) return;
-  splits[k] = { m: split, at: Date.now() }; writeSplits(); listsChanged();
+  const k = storeKey, was = splits[k], l = lookNow(); if (shared || docPriv || !k || (was && was.m === split && JSON.stringify(was.l) === JSON.stringify(l))) return;
+  if ((!remember || histPaused) && !favKeys.has(k) && !hasNotes(k)) return;
+  splits[k] = { m: split, at: Date.now(), l }; writeSplits(); listsChanged();
 }
 // Once nothing else is remembered about a PDF, how it was split is forgotten too.
 function dropSplits(keys, live) { let n = 0; for (const k of keys) if (splits[k] && !live.has(k) && !hasNotes(k)) { delete splits[k]; n++; } if (n) writeSplits(); }
@@ -458,6 +478,8 @@ function buildBook(startIdx) {
     drawShadow: true, maxShadowOpacity: 0.5, flippingTime: 800, mobileScrollSupport: false,
     startPage: Math.min(startIdx || 0, book.length - 1) });
   flip.loadFromHTML(book.map(p => p.el));
+  { const ctl = flip.getFlipController(), turn = ctl.flip.bind(ctl), stop = flip.userStop.bind(flip);   // a click on a photo opens it rather than turning the page
+    flip.userStop = (p, swipe) => { tapping = !swipe; try { stop(p, swipe); } finally { tapping = false; } }; ctl.flip = p => { if (tapping && lastTap && photoAt(lastTap.x, lastTap.y)) return; turn(p); }; }
   softenCovers(); layBoards(wrap);
   buildThumbs();
   drawRibbons();
@@ -653,7 +675,7 @@ function drawHits(P, bi) {
 
 // ---------- history: recent magazines and the page reached, and favourites ----------
 // Kept in this browser and, if you choose, in the LuxFolio file. Never recorded by a shareable copy, and never written into one.
-const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders', 'shut', 'inside', 'libIn', 'animDef', 'cloth', 'backing'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders', 'shut', 'inside', 'libIn', 'animDef', 'cloth', 'backing', 'recN', 'recFill', 'photo'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
 const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
 let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
@@ -728,6 +750,19 @@ async function toggleDocFav() {
     toast(on ? 'Added to favourites' : 'Removed from favourites');
   } catch (e) { console.error(e); favKeys[on ? 'delete' : 'add'](k); markFav(); toast('Could not change your favourites'); }
 }
+const RECMAX = 60;   // how many are remembered; how many are shown is up to you, on each computer
+let recN = Math.max(1, Math.min(RECMAX, Math.round(+pref('recN', 9)) || 9)), recFill = pref('recFill', '0') === '1', fitT = 0;
+function fitRecents() {
+  const box = $('recentList'), cards = [...box.querySelectorAll('.rcard')]; if (!cards.length || listTab !== 'recent' || !box.checkVisibility()) return;
+  let n = recN;
+  if (recFill) {
+    cards.forEach((c, i) => { c.hidden = i > 11; }); const d = $('drop'), gap = parseFloat(getComputedStyle(box).columnGap) || 0, w = cards[0].offsetWidth, h = Math.max(...cards.slice(0, 12).map(c => c.offsetHeight));
+    const top = box.getBoundingClientRect().top - d.getBoundingClientRect().top + d.scrollTop, room = d.clientHeight - top - 14;
+    n = Math.max(1, Math.floor((box.clientWidth + gap + 1) / (w + gap))) * Math.max(1, Math.floor((room + gap) / (h + gap)));
+  }
+  cards.forEach((c, i) => { c.hidden = i >= n; });
+}
+const fitSoon = () => { clearTimeout(fitT); fitT = setTimeout(fitRecents, 60); };
 let listTab = 'recent';   // always opens on Recent
 if (!shared) try { localStorage.removeItem('fbanim:list'); } catch (e) {}
 async function showRecents() {
@@ -736,7 +771,7 @@ async function showRecents() {
   try { favs = await idbDo('readonly', s => s.getAll(rangeOf(FAV))); if (remember) all = await idbDo('readonly', s => s.getAll(recentRange())); } catch (e) {}
   favKeys = new Set(favs.map(f => f.key)); markFav();
   all.sort((a, b) => b.when - a.when); favs.sort((a, b) => b.when - a.when);
-  for (const old of all.splice(9)) idbDo('readwrite', s => s.delete(RECENT + old.key)).catch(() => {});
+  const gone = all.splice(RECMAX).map(x => x.key); for (const k of gone) await idbDo('readwrite', s => s.delete(RECENT + k)).catch(() => {}); if (gone.length) dropSplits(gone, favKeys);
   $('recents').hidden = !all.length && !favs.length && !dirIds().length; noHandle = [...all, ...favs].some(x => !x.handle); showFix();
   const inLib = listTab === 'lib' && !$('recents').hidden, inFav = listTab === 'fav', list = inFav ? favs : all;
   $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('hd', !$('recents').hidden); $('drop').classList.toggle('lib', inLib); $('libPane').hidden = !inLib; $('findWrap').hidden = !dirIds().length; sayReading(); libTab(); sizeSlider(inLib); saySplit();
@@ -771,6 +806,7 @@ async function showRecents() {
     }
     box.appendChild(card);
   }
+  fitRecents();
 }
 function setTab(t) { listTab = t; $('libFind').blur(); if (t !== 'lib') $('libFind').value = libQ = ''; hideAsk(''); showRecents(); if (t === 'lib') openLib(true); else libPause(); }
 // The same magazine under a new name or size: move its place and its star across.
@@ -1346,7 +1382,7 @@ async function chooseFile(rec) {
   }
   $('fileInput').click();
 }
-function showLibrary(on) { document.body.classList.toggle('library', !!on && (!shared || cover)); if (on) { showRecents(); if (listTab === 'lib') openLib(false); } else { hideAsk(''); libPause(); } saySplit(); }
+function showLibrary(on) { document.body.classList.toggle('library', !!on && (!shared || cover)); paintPick(); if (on) { showRecents(); if (listTab === 'lib') openLib(false); } else { hideAsk(''); libPause(); } saySplit(); }
 
 // ---------- bookmarks and notes ----------
 // c is what the notes file held when it was last read, p the changes not yet written to it, i the file's own number.
@@ -1435,7 +1471,7 @@ function mergeLib(L, G, B) {
     const r = pick(l && l.r, g && g.r, b.includes('r')), f = pick(l && l.f, g && g.f, b.includes('f')), t = pick(l && l.t, g && g.t, b.includes('t'));
     out[k] = entry({ ...q, path: at(q) || at(g), cover: q.cover || (g && g.cover) || '' }, r, f, t ? (l && l.t === t ? l.n : g.n) : 0, t);
   }
-  Object.values(out).filter(e => e.r).sort((x, y) => y.r - x.r).slice(9).forEach(e => { e.r = 0; });
+  Object.values(out).filter(e => e.r).sort((x, y) => y.r - x.r).slice(RECMAX).forEach(e => { e.r = 0; });
   for (const k of Object.keys(out)) if (!out[k].r && !out[k].f) delete out[k];
   return out;
 }
@@ -2122,9 +2158,9 @@ async function renderPage(bi, preview) {
     // soft see-through images (drop shadows, glows, feathering), which Affinity exports as images.
     const c0 = document.createElement('canvas'); c0.width = W; c0.height = H;
     const x0 = c0.getContext('2d'), d0 = x0.drawImage, images = [];
-    let k = 0;
+    let k = 0, big = false;
     x0.drawImage = function (...a) {
-      const idx = k++, r = destRect(this, a, W, H), area = r ? r.w * r.h / (W * H) : 0;
+      const idx = k++, r = destRect(this, a, W, H), area = r ? r.w * r.h / (W * H) : 0; if (area > MAX_AREA && !big) big = !isSoftEffect(a[0]);
       if (r && area >= MIN_AREA && area <= MAX_AREA && !(page.half && (page.half === 'l' ? r.r : r.l) > .02) && !isSoftEffect(a[0])) images.push({ idx, x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H });
       return d0.apply(this, a);
     };
@@ -2192,7 +2228,7 @@ async function renderPage(bi, preview) {
     if (gen !== renderGen) return;
 
     stopVideos(P);
-    P.el.querySelectorAll('.plink').forEach(a => a.remove());
+    P.el.querySelectorAll('.plink, .phbtn').forEach(a => a.remove()); if (big) bigButton(P, bi);
     P.inner.innerHTML = ''; P.inner.appendChild(bentFull);
     if (bentBase !== bentFull) P.inner.appendChild(bentBase);
     P.sharp = null; P.sharpRes = 0;
@@ -2239,6 +2275,131 @@ async function renderPage(bi, preview) {
     drawHits(P, bi);
   } catch (e) { console.error(e); }
   finally { if (gen === renderGen) P.rendering = false; }
+}
+
+// ---------- a photo on its own, filling the screen ----------
+// Photos are drawn afresh from the PDF at the size of the screen, without any text that lies over them.
+var photoOn = pref('photo', '1') !== '0';
+const PHMIN = .025, EXPAND = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>';
+let show = null, shRun = 0, shIdle = 0, shFull = false, picsOf = new WeakMap(), lastTap = null, downAt = null, tapping = false;
+function setPhotoOn(on, keep) { photoOn = !!on; document.body.classList.toggle('photos', photoOn); $('photoOn').checked = photoOn; if (!photoOn) $('stage').classList.remove('onphoto'); if (keep !== false && !shared) setPref('photo', photoOn ? '1' : '0'); }
+// Where an image lands, before the page cuts it off, as parts of the page.
+function wholeRect(ctx, a, W, H) {
+  const im = a[0], q = a.length >= 9 ? a.slice(5, 9) : a.length >= 5 ? a.slice(1, 5) : [a[1], a[2], im.width, im.height], m = ctx.getTransform();
+  const p = [[q[0], q[1]], [q[0] + q[2], q[1]], [q[0], q[1] + q[3]], [q[0] + q[2], q[1] + q[3]]].map(([x, y]) => [(m.a * x + m.c * y + m.e) / W, (m.b * x + m.d * y + m.f) / H]), xs = p.map(v => v[0]), ys = p.map(v => v[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+// The photos on page n, and the colours down its two edges, to tell whether a picture runs across the fold.
+async function picsOn(n) {
+  const doc = pdf; if (!picsOf.has(doc)) picsOf.set(doc, new Map()); const had = picsOf.get(doc); if (had.has(n)) return had.get(n);
+  const page = await doc.getPage(n), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: 480 / Math.max(v1.width, v1.height) }), c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  const W = c.width, H = c.height, x = c.getContext('2d', { willReadFrequently: true }), d0 = x.drawImage, pics = []; let k = 0;
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+  x.drawImage = function (...a) {
+    const idx = k++, w = wholeRect(this, a, W, H), q = { x: Math.max(0, w[0]), y: Math.max(0, w[1]) }; q.w = Math.min(1, w[2]) - q.x; q.h = Math.min(1, w[3]) - q.y;
+    if (q.w > .01 && q.h > .01 && q.w * q.h >= PHMIN && !isSoftEffect(a[0]) && !pics.some(p => p.at.every((v, i) => Math.abs(v - w[i]) < .004))) pics.push({ n, idx, at: w, ...q });
+    return d0.apply(this, a);
+  };
+  await page.render({ canvasContext: x, viewport: vp }).promise;
+  const col = X => { const d = x.getImageData(X, 0, 1, H).data, o = []; for (let i = 0; i < 64; i++) { const j = Math.min(H - 1, Math.floor((i + .5) * H / 64)) * 4; o.push(d[j], d[j + 1], d[j + 2]); } return o; };
+  pics.sort((a, b) => Math.abs(a.y - b.y) > .03 ? a.y - b.y : a.x - b.x); const out = { pics, l: col(1), r: col(W - 2) }; had.set(n, out); return out;
+}
+// Everything to look at on the two pages open at i, in reading order.
+async function spreadPics(i) {
+  const a = i === 0 ? 0 : i % 2 ? i : i - 1, sides = (a === 0 ? [0] : [a, a + 1]).map(b => book[b] && book[b].n).map(n => n || 0), got = [];
+  for (const n of sides) got.push(n ? await picsOn(n) : { pics: [], l: [], r: [] });
+  const L = got[0].pics.slice(), Q = got[1] ? got[1].pics.slice() : [];
+  if (a && got[1]) {   // one picture across both pages
+    const p = L.find(q => q.x + q.w > .99 && q.h > .3), o = Q.find(q => q.x < .01 && q.h > .3);
+    if (p && o && Math.abs(p.y - o.y) < .015 && Math.abs(p.h - o.h) < .02) {
+      let s = 0, m = 0; for (let j = 0; j < 64; j++) { const y = (j + .5) / 64; if (y < p.y || y > p.y + p.h) continue; m += 3; for (let z = 0; z < 3; z++) s += Math.abs(got[0].r[j * 3 + z] - got[1].l[j * 3 + z]); }
+      if (m && s / m < 13) { L[L.indexOf(p)] = { ...p, mate: o }; Q.splice(Q.indexOf(o), 1); }
+    }
+  }
+  const out = [];
+  for (const p of [...L, ...Q]) {
+    const k = key(p.n, p.idx), sl = settings.enabled !== false && slidesOf(p.n, p.idx), vid = settings.enabled !== false && videoOf(p.n, p.idx);
+    if (vid && !p.mate) { const u = await videoURL(k); if (u) { out.push({ ...p, video: u, sound: !!vid.sound, loop: vid.loop !== false }); continue; } }
+    out.push({ ...p, s: 0 }); if (sl && !p.mate) (await slideImageURLs(k, sl.count)).forEach((u, j) => out.push({ ...p, s: j + 1, url: u }));
+  }
+  return out.map(q => ({ ...q, i: a }));
+}
+async function drawPart(p, region, scale) {   // part of a page with only this picture on it
+  const page = await pdf.getPage(p.n), vp = page.getViewport({ scale }), W = vp.width, H = vp.height, c = document.createElement('canvas'), ox = region.x * W, oy = region.y * H;
+  c.width = Math.max(1, Math.round(region.w * W)); c.height = Math.max(1, Math.round(region.h * H));
+  const x = c.getContext('2d'), d = x.drawImage; let hit = false;
+  x.drawImage = function (...a) { const w = wholeRect(this, a, W, H), o = [ox / W, oy / H, ox / W, oy / H]; if (p.at.every((v, i) => Math.abs(v - o[i] - w[i]) < .006) && !isSoftEffect(a[0])) { hit = true; return d.apply(this, a); } };
+  const quiet = ['fill', 'stroke', 'fillText', 'strokeText', 'fillRect', 'strokeRect']; for (const fn of quiet) x[fn] = () => {};
+  await page.render({ canvasContext: x, viewport: vp, transform: [1, 0, 0, 1, -ox, -oy], background: 'rgba(0,0,0,0)' }).promise;
+  for (const fn of [...quiet, 'drawImage']) delete x[fn];
+  if (!hit) await page.render({ canvasContext: x, viewport: vp, transform: [1, 0, 0, 1, -ox, -oy] }).promise;
+  return c;
+}
+// What shows of a picture may be less than the picture: find the part that does.
+async function trueRect(p) {
+  if (p.shown) return p.shown; const page = await pdf.getPage(p.n), v = page.getViewport({ scale: 1 }), s = 420 / Math.max(p.w * v.width, p.h * v.height), c = await drawPart(p, p, s), w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data;
+  let a = w, b = h, e = -1, f = -1; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 128) { if (x < a) a = x; if (x > e) e = x; if (y < b) b = y; if (y > f) f = y; }
+  if (e < 0) return p.shown = { x: p.x, y: p.y, w: p.w, h: p.h }; const snap = (lo, hi, n) => [lo <= 1 ? 0 : lo / n, hi >= n - 2 ? 1 : (hi + 1) / n], [x0, x1] = snap(a, e, w), [y0, y1] = snap(b, f, h);
+  return p.shown = { x: p.x + x0 * p.w, y: p.y + y0 * p.h, w: (x1 - x0) * p.w, h: (y1 - y0) * p.h };
+}
+async function drawPhoto(p) {
+  const r = await trueRect(p), q = p.mate ? await trueRect(p.mate) : null, page = await pdf.getPage(p.n), v = page.getViewport({ scale: 1 }), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = r.w * v.width, h = r.h * v.height, w2 = q ? q.w * (await pdf.getPage(p.mate.n)).getViewport({ scale: 1 }).width : 0;
+  let s = Math.min(screen.width * dpr / (w + w2), screen.height * dpr / h); s = Math.min(s, Math.sqrt(24e6 / ((w + w2) * h)));
+  const a = await drawPart(p, r, s); if (!q) return a;
+  const b = await drawPart(p.mate, q, s), c = document.createElement('canvas'); c.width = a.width + b.width; c.height = a.height; const x = c.getContext('2d'); x.drawImage(b, a.width, 0, b.width, a.height); x.drawImage(a, 0, 0); return c;
+}
+async function showPhoto(it) {
+  const run = ++shRun, box = $('photoBox'); let el; show.it = it;
+  try {
+    if (it.video) { el = document.createElement('video'); el.src = it.video; el.controls = true; el.loop = it.loop; el.muted = !it.sound; el.playsInline = true; el.autoplay = true; }
+    else if (it.url) { el = new Image(); el.alt = ''; el.draggable = false; el.src = it.url; await el.decode().catch(() => {}); }
+    else { el = await drawPhoto(it); el.setAttribute('role', 'img'); el.setAttribute('aria-label', 'Photo from page ' + it.n); }
+  } catch (e) { console.error(e); }
+  if (run !== shRun || !show) return; if (!el) { closePhoto(); toast('That photo could not be shown'); return; }
+  box.replaceChildren(el); $('photoSay').textContent = it.video ? '' : it.mate ? 'Pages ' + it.n + ' and ' + it.mate.n : 'Page ' + it.n; wakePhoto();
+}
+const samePic = (a, b) => a.n === b.n && a.idx === b.idx && (a.s || 0) === (b.s || 0);
+async function openPhoto(n, test) {
+  if (show || !pdf || editMode) return; const bi = book.findIndex(P => P.n === n), run = ++shRun; if (bi < 0) return;
+  show = { list: [], at: 0 }; let list; try { list = await spreadPics(bi); } catch (e) { console.error(e); list = []; }
+  if (run !== shRun || !show) return; const at = list.findIndex(test); if (at < 0) { show = null; return; }
+  show = { list, at, from: bi }; setAuto(false); book.forEach(stopVideos); $('photo').hidden = false; $('photoBox').replaceChildren(); $('photoSay').textContent = ''; document.body.classList.add('showing'); $('photo').tabIndex = -1; $('photo').focus({ preventScroll: true });
+  if (!document.fullscreenElement && document.documentElement.requestFullscreen) { shFull = true; document.documentElement.requestFullscreen().catch(() => { shFull = false; }); }
+  await showPhoto(list[at]); sayEnds();
+}
+// The next photo, going on to the pages after when these two have no more.
+async function findPhoto(dir) {
+  let at = show.at + dir; if (show.list[at]) return { list: show.list, at };
+  for (let i = show.list[0].i + (dir > 0 ? (show.list[0].i ? 2 : 1) : (show.list[0].i === 1 ? -1 : -2)); i >= 0 && i < book.length; i += dir > 0 ? (i ? 2 : 1) : (i === 1 ? -1 : -2)) { const list = await spreadPics(i); if (list.length) return { list, at: dir > 0 ? 0 : list.length - 1 }; }
+  return null;
+}
+async function stepPhoto(dir) {
+  if (!show || show.busy || !show.list.length) return; const here = show; here.busy = true;
+  try { const to = await findPhoto(dir); if (show !== here) return; if (to) { show.list = to.list; show.at = to.at; await showPhoto(to.list[to.at]); } } catch (e) { console.error(e); }
+  here.busy = false; if (show === here) sayEnds();
+}
+async function sayEnds() { const here = show; if (!here || !here.list.length) return; const at = here.at, list = here.list; try { const [a, b] = [await findPhoto(-1), await findPhoto(1)]; if (show === here && here.at === at && here.list === list) { $('photoPrev').disabled = !a; $('photoNext').disabled = !b; } } catch (e) {} }
+function closePhoto() {
+  if (!show) return; const it = show.it, from = show.from; show = null; shRun++; $('photo').hidden = true; $('photoBox').replaceChildren(); document.body.classList.remove('showing'); clearTimeout(shIdle);
+  if (shFull && document.fullscreenElement) document.exitFullscreen().catch(() => {}); shFull = false;
+  if (it && flip) { if (!visibleIdx().includes(book.findIndex(P => P.n === it.n))) { flip.turnToPage(it.i); settle(); } else if (from != null) settle(); }
+}
+function wakePhoto() { $('photo').classList.remove('idle'); clearTimeout(shIdle); shIdle = setTimeout(() => $('photo').classList.add('idle'), 2200); }
+// Which photo is under the pointer? The outer edge of a page is left for turning it.
+function photoAt(x, y) {
+  if (!photoOn || editMode || !flip) return null;
+  for (const i of visibleIdx()) {
+    const P = book[i]; if (!P || P.n == null || !P.rendered) continue; const r = P.inner.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+    const u = (x - r.left) / r.width, v = (y - r.top) / r.height; if (i % 2 ? u < .06 : u > .94) return null;
+    const m = P.images.filter(q => q.w * q.h >= PHMIN && u >= q.x && u <= q.x + q.w && v >= q.y && v <= q.y + q.h).pop(); return m ? { n: P.n, idx: m.idx } : null;
+  }
+  return null;
+}
+function bigButton(P, bi) {
+  const b = document.createElement('button'); b.className = 'phbtn'; b.title = 'Fill the screen with this photo'; b.setAttribute('aria-label', b.title); b.innerHTML = EXPAND; b.style[bi % 2 ? 'left' : 'right'] = '14px';
+  for (const ev of ['mousedown', 'touchstart', 'pointerdown']) b.addEventListener(ev, e => e.stopPropagation());
+  b.addEventListener('click', e => { e.stopPropagation(); openPhoto(P.n, q => q.n === P.n && q.w * q.h > MAX_AREA || q.mate && q.mate.n === P.n && q.mate.w * q.mate.h > MAX_AREA); }); P.el.appendChild(b);
 }
 
 // ---------- links ----------
@@ -2491,7 +2652,7 @@ async function saveShareable() {
   const clean = JSON.parse(JSON.stringify(settings));
   delete clean.at; for (const p of Object.values(clean.pics)) { if (p.video) { p.video.name = 'Video'; delete p.video.v; } if (p.slides) { delete p.slides.names; delete p.slides.v; } }
   if (lost && !confirm(lost + (lost === 1 ? ' video or slideshow picture' : ' videos or slideshow pictures') + ' could not be found, so the copy would be without ' + (lost === 1 ? 'it' : 'them') + '. Choosing your LuxFolio folder in Settings may bring ' + (lost === 1 ? 'it' : 'them') + ' back. Make the copy anyway?')) return;
-  const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, cloth, backing, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, split, videos, slides, pdf: toB64(pdfBytes) };
+  const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, cloth, backing, photo: photoOn, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, split, videos, slides, pdf: toB64(pdfBytes) };
   const tag = '<script id="embedded" type="application/json">' + JSON.stringify(data).replace(/</g, '\\u003c') + '<\/script>\n';
   const close = '</' + 'body>', pos = SOURCE.lastIndexOf(close);
   const out = new Blob([SOURCE.slice(0, pos) + tag + SOURCE.slice(pos)], { type: 'text/html' });
@@ -2619,13 +2780,26 @@ $('btnFront').onclick = () => { if (flip) { flip.turnToPage(0); settle(); } };
 $('btnBack').onclick = () => { if (flip) { flip.turnToPage(book.length - 1); settle(); } };
 const switchBinding = b => { if (shared && !cover) return; setBinding(b); if (flip) buildBook(flip.getCurrentPageIndex()); };
 document.querySelectorAll('[data-bind]').forEach(b => b.onclick = () => switchBinding(b.dataset.bind));
-$('pickBook').onclick = () => switchBinding('book');
+$('pickBook').onclick = () => pickDefault('book');
 for (const [c, name] of CLOTHS) { const b = document.createElement('button'); b.dataset.c = c; b.title = name; b.setAttribute('aria-label', name); if (isHex(c)) b.style.background = c; b.onclick = () => setCloth(c); $('clothPick').appendChild(b); }
 { const l = document.createElement('label'), i = document.createElement('input'); l.title = 'Choose your own colour'; i.type = 'color'; i.setAttribute('aria-label', 'Choose your own colour'); i.value = '#17384a'; i.oninput = () => setCloth(i.value); l.appendChild(i); $('clothPick').appendChild(l); }
 document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => setBacking(b.dataset.back));
-$('pickMag').onclick = () => switchBinding('magazine');
+$('pickMag').onclick = () => pickDefault('magazine');
 document.querySelectorAll('[data-fin]').forEach(b => b.onclick = () => setFinish(b.dataset.fin));
+window.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clientY }; }, true); window.addEventListener('pointerup', e => { lastTap = { x: e.clientX, y: e.clientY }; }, true);
+$('stage').addEventListener('click', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6 || !e.target.closest('.page') || e.target.closest('button, .plink, .slide.link, a')) return;
+  const m = photoAt(e.clientX, e.clientY); if (!m) return; const reel = e.target.closest('.reel'), s = reel && reel._R ? reel._R.i : 0;
+  openPhoto(m.n, q => q.n === m.n && q.idx === m.idx && (q.s || 0) === s || q.mate && q.mate.n === m.n && q.mate.idx === m.idx);
+});
+$('photoPrev').onclick = e => { e.stopPropagation(); stepPhoto(-1); }; $('photoNext').onclick = e => { e.stopPropagation(); stepPhoto(1); }; $('photoX').onclick = e => { e.stopPropagation(); closePhoto(); };
+{ let sx = null; const ph = $('photo'); ph.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) wakePhoto(); });
+  ph.addEventListener('pointerdown', e => { wakePhoto(); sx = e.target.closest('button, video') ? null : { x: e.clientX, y: e.clientY }; });
+  ph.addEventListener('pointerup', e => { if (!sx) return; const dx = e.clientX - sx.x, dy = e.clientY - sx.y; sx = null; if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) stepPhoto(dx < 0 ? 1 : -1); else if (Math.hypot(dx, dy) < 8) setTimeout(closePhoto); });
+  ph.addEventListener('wheel', e => { e.preventDefault(); const now = Date.now(); if (now - wheelT < 350 || Math.abs(e.deltaY) < 8) return; wheelT = now; stepPhoto(e.deltaY > 0 ? 1 : -1); }, { passive: false }); }
+document.addEventListener('fullscreenchange', () => { if (show && shFull && !document.fullscreenElement) { shFull = false; closePhoto(); } });
 $('stage').addEventListener('mousemove', e => {
+  $('stage').classList.toggle('onphoto', !e.buttons && !!e.target.closest('.page') && !e.target.closest('button, .plink') && !!photoAt(e.clientX, e.clientY));
   const r = $('stage').getBoundingClientRect();
   document.body.style.setProperty('--gx', (80 - (e.clientX - r.left) / r.width * 60) + '%');
 });
@@ -2642,7 +2816,7 @@ $('libSort').value = pref('libSort', 'new') === 'az' ? 'az' : 'new'; $('libSort'
 $('libHideNo').onclick = () => hideAsk(''); $('libHideYes').onclick = () => hideFolder(hideDir).catch(console.error);
 $('libHide').onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); hideAsk(''); } };
 document.addEventListener('pointerdown', e => { if (!$('libHide').hidden && !e.target.closest('#libHide')) hideAsk(''); });
-const setCover = px => document.body.style.setProperty('--cover', px + 'px');
+const setCover = px => { document.body.style.setProperty('--cover', px + 'px'); fitSoon(); };
 const setLibCover = px => document.body.style.setProperty('--lcover', px + 'px');
 let sizeLib = null;   // the one slider sets the size for whichever list is showing
 function sizeSlider(forLib) {
@@ -2698,6 +2872,12 @@ $('clrGo').onclick = async () => {
 };
 $('rememberOn').onchange = async e => { remember = e.target.checked; setPref('remember', remember ? '1' : '0'); if (!remember) { await clearHistory(true).catch(console.error); if (nb.i) { listsChanged(); await syncNotes(true); } toast(nb.i && (nproblem || !ndir) ? 'History cleared here. Choose your LuxFolio folder in Settings to clear it from the file too.' : 'History cleared, and nothing more will be remembered'); } else { histPaused = false; savePage(+$('pageInput').value); } };
 $('zoomBtn').onclick = () => showZoom(!zooming);
+$('recN').value = recN; $('recFill').checked = recFill; $('recN').disabled = recFill;
+$('recN').oninput = e => { const v = Math.round(+e.target.value); if (!(v >= 1)) return; recN = Math.min(RECMAX, v); setPref('recN', recN); fitRecents(); };
+$('recN').onchange = e => { e.target.value = recN; };
+$('recFill').onchange = e => { recFill = e.target.checked; setPref('recFill', recFill ? '1' : '0'); $('recN').disabled = recFill; fitRecents(); };
+new ResizeObserver(fitSoon).observe($('drop'));
+$('photoOn').checked = photoOn; $('photoOn').onchange = e => setPhotoOn(e.target.checked);
 $('zoomClose').onclick = () => showZoom(false);
 $('zoomIn').onclick = () => zoomStep(1);
 $('zoomOut').onclick = () => zoomStep(-1);
@@ -2803,6 +2983,10 @@ $('pageInput').addEventListener('keydown', e => {
 document.addEventListener('keydown', e => {
   const ae = document.activeElement, lib = document.body.classList.contains('library');
   if ($('clearDlg').open) return;
+  if (show) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === 'Escape') closePhoto(); else if (['ArrowRight', 'PageDown', ' '].includes(e.key) && ae.tagName !== 'BUTTON' || e.key === 'ArrowRight') { e.preventDefault(); wakePhoto(); stepPhoto(1); } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); wakePhoto(); stepPhoto(-1); }
+    return;
+  }
   if (e.key === 'Escape' && !$('note').hidden) { closeNote(true); return; }
   if (e.key === 'Escape' && !$('menu').hidden) { showMenu(false); return; }
   if (lib) { if (e.key === 'Escape') showLibrary(false); return; }
@@ -2864,14 +3048,14 @@ let rT;
 let lastStage = '';
 new ResizeObserver(() => {
   const st = $('stage'), sz = st.clientWidth + 'x' + st.clientHeight;
-  if (sz === lastStage) return; lastStage = sz;
+  if (sz === lastStage || show) return; lastStage = sz;
   clearTimeout(rT); rT = setTimeout(() => { if (flip) buildBook(flip.getCurrentPageIndex()); if (!$('note').hidden) placeNote(); }, 200);
 }).observe($('stage'));
 
 // A shareable copy carries its PDF and settings inside it and opens straight to the book.
 document.addEventListener('DOMContentLoaded', () => {
   const emb = $('embedded');
-  setFinish(finish, false); setBinding(binding, false); setCloth(cloth, false); setBacking(backing, false); setSound(soundOn, false);
+  setFinish(finish, false); setBinding(binding, false); setCloth(cloth, false); setBacking(backing, false); setPhotoOn(photoOn, false); setSound(soundOn, false);
   $('autoEvery').value = autoEvery; $('autoLoop').checked = autoLoop; $('rememberOn').checked = remember;
   if (!emb) { syncPanel(); showRecents(); startNotes().catch(console.error); startGuide().catch(console.error); return; }
   try {
@@ -2885,7 +3069,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const comma = du.indexOf(','), mime = du.slice(5, du.indexOf(';'));
       vidURLs.set(k, URL.createObjectURL(new Blob([fromB64(du.slice(comma + 1))], { type: mime || 'video/mp4' })));
     }
-    setFinish(d.finish || 'glossy', false); setBinding(d.binding || 'book', false); setCloth(d.cloth, false); setBacking(d.backing, false); setSound(d.sound !== false, false);
+    setFinish(d.finish || 'glossy', false); setBinding(d.binding || 'book', false); setCloth(d.cloth, false); setBacking(d.backing, false); setPhotoOn(d.photo !== false, false); setSound(d.sound !== false, false);
     if (d.auto) { autoEvery = d.auto.every || 6; autoLoop = d.auto.loop !== false; $('autoEvery').value = autoEvery; $('autoLoop').checked = autoLoop; }
     $('backCover').checked = d.backCover !== false;
     openBytes(fromB64(d.pdf), d.name, null, [1, 2].includes(d.split) ? d.split : 0);
