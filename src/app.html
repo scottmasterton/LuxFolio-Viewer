@@ -34,6 +34,7 @@
   </div>
 </aside>
 <div id="stage">
+  <div id="backdrop" aria-hidden="true"></div>
   <div id="bookWrap"></div>
   <div id="drop">
     <svg aria-hidden="true" width="124" height="110" viewBox="5 7 90 80" style="flex:none"><mask id="lfBig" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><path fill="#fff" d="M0 0H100V100H0Z"/><path d="M52 86V36C56 21 67 11 83 8V56C68 60 57 69 52 86Z" stroke="#000" stroke-width="4" stroke-linejoin="round"/></mask><path fill="#efe6dc" d="M48 86C38 77 23 74 6 77V27C23 24 38 27 48 36Z"/><path fill="#b8a994" mask="url(#lfBig)" d="M52 86C62 77 77 74 94 77V27C80 25 66 27 56 33L52 60Z"/><path fill="#d9a35b" d="M52 86V36C56 21 67 11 83 8V56C68 60 57 69 52 86Z"/></svg>
@@ -145,6 +146,10 @@
 <div id="menu" role="dialog" aria-label="Settings" hidden>
   <h4>Look</h4>
   <div class="row edit-only"><span>Style</span><span class="pair"><button data-bind="magazine" title="Soft covers (M switches)">Magazine</button><button data-bind="book" title="Stiff covers (M switches)">Book</button></span></div>
+  <div id="bookLook" class="edit-only" hidden>
+    <div class="row"><span>Cover</span><span id="clothPick" role="group" aria-label="Cover colour"></span></div>
+    <div class="row"><span>Behind</span><span class="pair"><button data-back="plain" title="The plain background">Plain</button><button data-back="blur" title="A soft blur of the cover">Blur</button><button data-back="grey" title="A pale grey">Grey</button></span></div>
+  </div>
   <div class="row"><span>Finish</span><span class="pair"><button data-fin="glossy" title="G switches">Glossy</button><button data-fin="matte" title="G switches">Matte</button></span></div>
   <h4>Auto-play</h4>
   <div class="row"><span>Turn the page every</span><span><input type="number" id="autoEvery" min="2" max="120" step="1" style="width:58px" aria-label="Seconds per page"> seconds</span></div>

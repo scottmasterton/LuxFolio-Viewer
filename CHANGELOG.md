@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.14.0 – 20 December 2026
+
+- Book now looks like a hardback: cover boards around the pages, a hinge down the cover, and a cover that swings open with its board
+- The cover colour is matched to the PDF's own cover, or choose linen, forest, burgundy, black or any colour
+- Choose what lies behind the book: plain, a soft blur of the cover, or pale grey
+- A closed book sits in the middle of the screen
+- Shareable copies keep the hardback look; Magazine is unchanged
+
 ## 1.13.0 – 19 December 2026
 
 - The Library looks for new and deleted PDFs when you come back to LuxFolio, and has a button to look again

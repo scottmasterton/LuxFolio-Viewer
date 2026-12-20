@@ -80,6 +80,27 @@
   .tnum { display: block; padding-top: 4px; min-height: 19px; font-variant-numeric: tabular-nums; }
   #bookWrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
   #bookWrap > div { margin: 0 auto; }
+  /* the hardback: boards lying behind the pages, and covers drawn a little larger so that they wrap over them */
+  #bookWrap { position: relative; } #bookWrap > .stf__parent { z-index: 1; } #bookWrap > #boards { position: absolute; left: 50%; top: 50%; margin: 0; z-index: 0; pointer-events: none; }
+  #boards > * { position: absolute; } #boards .bd { background: var(--cloth); box-shadow: 0 3px 0 var(--clothd), 0 20px 42px -6px rgba(0,0,0,.55), 0 6px 14px rgba(0,0,0,.32); }
+  #boards .bd::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 1px 0 rgba(255,255,255,.2), inset 0 -2px 3px rgba(0,0,0,.28), inset 1px 0 1px rgba(255,255,255,.08), inset -1px 0 2px rgba(0,0,0,.22);
+    background: repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(0,0,0,.06) 0 1px, transparent 1px 3px); }
+  #boards .bl { transform-origin: right center; border-radius: 5px 0 0 5px; } #boards .br { transform-origin: left center; border-radius: 0 5px 5px 0; }
+  #boards .sp { background: linear-gradient(90deg, rgba(0,0,0,.4), rgba(0,0,0,.1) 30%, rgba(255,255,255,.1) 50%, rgba(0,0,0,.1) 70%, rgba(0,0,0,.4)); }
+  #boards .pe { background: repeating-linear-gradient(90deg, #ece6db 0 1px, #c6bdae 1px 2px); box-shadow: 0 2px 5px rgba(0,0,0,.35); }
+  .page.cv { overflow: visible; background: none !important; box-shadow: none !important; } .page.cv > .pg, .page.cv > .fx { transform: scale(var(--cx), var(--cy)); border-radius: 2px 4px 4px 2px; } .page.cv.front > * { transform-origin: left center !important; } .page.cv.back > * { transform-origin: right center !important; }
+  .page.cv.back > .pg, .page.cv.back > .fx { border-radius: 4px 2px 2px 4px; } .page.cv > .gutter { opacity: 1 !important; } .page.cv > .gutter::after { display: none; }
+  .page.cv.front > .gutter { background: linear-gradient(90deg, rgba(0,0,0,.28) 0, rgba(255,255,255,.15) .7%, rgba(255,255,255,.03) 2.3%, rgba(0,0,0,.08) 2.9%, rgba(0,0,0,.4) 3.6%, rgba(0,0,0,.15) 4.2%, rgba(255,255,255,.17) 4.9%, rgba(255,255,255,0) 6.1%); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset -1px -2px 3px rgba(0,0,0,.35); }
+  .page.cv.back > .gutter { background: linear-gradient(270deg, rgba(0,0,0,.28) 0, rgba(255,255,255,.15) .7%, rgba(255,255,255,.03) 2.3%, rgba(0,0,0,.08) 2.9%, rgba(0,0,0,.4) 3.6%, rgba(0,0,0,.15) 4.2%, rgba(255,255,255,.17) 4.9%, rgba(255,255,255,0) 6.1%); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 1px -2px 3px rgba(0,0,0,.35); }
+  body.hardback .page { box-shadow: none !important; } body.hardback .page:not(.cv) .gutter { opacity: .62; }
+  /* what lies behind the book */
+  #backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; display: none; pointer-events: none; } body.hardback.loaded.back-blur #backdrop, body.hardback.loaded.back-grey #backdrop { display: block; }
+  body.back-grey #backdrop { background: #c6c8c9; } body.back-grey #backdrop canvas { display: none; } body.back-blur #backdrop { background: var(--clothd); }
+  #backdrop canvas { position: absolute; left: -12%; top: -12%; width: 124%; height: 124%; filter: blur(44px) saturate(.85); }
+  :is(body.back-blur, body.back-grey).hardback.loaded:not(.library) header #title { background: var(--bar); border-radius: 10px; padding: 8px 13px; } :is(body.back-blur, body.back-grey).hardback.loaded:not(.library) header #docMeta { background: var(--bar); border-radius: 10px; padding: 8px 13px; }
+  :is(body.back-blur, body.back-grey).hardback .navArrow { background: var(--bar); }
+  #clothPick { display: flex; gap: 7px; align-items: center; } #clothPick button, #clothPick label { width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%; border: 1px solid var(--edge2); position: relative; cursor: pointer; display: block; overflow: hidden; }
+  #clothPick .on { outline: 2px solid var(--accent); outline-offset: 2px; } #clothPick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; } #clothPick label { background: conic-gradient(#b5483f, #b99a3c, #4f8a55, #3d7f99, #5a5399, #a34b83, #b5483f); } #clothPick label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
   #bookWrap { transform-origin: 0 0; }
   #stage.zoomed { overflow: hidden; }
   #stage.canPan { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }

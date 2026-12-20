@@ -143,10 +143,77 @@ function setBinding(b, keep) {
   binding = b === 'magazine' ? 'magazine' : 'book';
   const mag = binding === 'magazine';
   document.querySelectorAll('[data-bind]').forEach(b => { b.classList.toggle('on', b.dataset.bind === binding); b.setAttribute('aria-pressed', b.dataset.bind === binding); });
-  $('pickBook').classList.toggle('on', !mag); $('pickMag').classList.toggle('on', mag);
+  $('bookLook').hidden = mag; $('pickBook').classList.toggle('on', !mag); $('pickMag').classList.toggle('on', mag);
   $('pickBook').setAttribute('aria-pressed', !mag); $('pickMag').setAttribute('aria-pressed', mag);
   $('pickText').textContent = 'Open a PDF to read it as a ' + binding + '.';
   if (keep !== false && !shared) { try { localStorage.setItem('fbanim:binding', binding); } catch (e) {} }
+}
+// ---------- hardback ----------
+// The cover colour and what lies behind the book. 'auto' takes the colour from the PDF's own cover.
+const CLOTHS = [['auto', 'Matched to the cover'], ['#b9ad9c', 'Linen'], ['#2f4a3c', 'Forest'], ['#5b2329', 'Burgundy'], ['#232325', 'Black']];
+var cloth = 'auto', backing = 'plain', tone = null, toneRun = 0, boardsNow = null;
+const isHex = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c), hard = () => binding === 'book';
+try { const c = localStorage.getItem('fbanim:cloth'), b = localStorage.getItem('fbanim:backing'); if (isHex(c)) cloth = c; if (b === 'blur' || b === 'grey') backing = b; } catch (e) {}
+function setCloth(c, keep) {
+  cloth = isHex(c) ? c.toLowerCase() : 'auto'; if (keep !== false && !shared) { try { localStorage.setItem('fbanim:cloth', cloth); } catch (e) {} } paintCloth();
+}
+function setBacking(b, keep) {
+  backing = b === 'blur' || b === 'grey' ? b : 'plain'; document.body.classList.toggle('back-blur', backing === 'blur'); document.body.classList.toggle('back-grey', backing === 'grey');
+  document.querySelectorAll('[data-back]').forEach(x => { x.classList.toggle('on', x.dataset.back === backing); x.setAttribute('aria-pressed', x.dataset.back === backing); });
+  if (keep !== false && !shared) { try { localStorage.setItem('fbanim:backing', backing); } catch (e) {} }
+}
+function paintCloth() {
+  const c = isHex(cloth) ? cloth : tone || '#3a3734', v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), st = document.body.style;
+  st.setProperty('--cloth', c); st.setProperty('--clothd', 'rgb(' + v.map(x => Math.round(x * .58)).join(',') + ')');
+  const own = isHex(cloth) && !CLOTHS.some(x => x[0] === cloth);
+  for (const b of $('clothPick').children) { const on = b.dataset.c ? b.dataset.c === cloth : own; b.classList.toggle('on', on); if (b.dataset.c) b.setAttribute('aria-pressed', on); if (b.dataset.c === 'auto') b.style.background = tone || '#3a3734'; if (!b.dataset.c && own) b.firstElementChild.value = cloth; }
+}
+// The colour that covers most of the front, leaning towards stronger and darker ones, as bookcloth would.
+async function readTone(doc) {
+  const run = ++toneRun; tone = null; $('backdrop').replaceChildren(); paintCloth();
+  try {
+    const page = await doc.getPage(1), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: 72 / Math.max(v1.width, v1.height) }), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(vp.width)); c.height = Math.max(1, Math.round(vp.height)); const x = c.getContext('2d', { willReadFrequently: true });
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await page.render({ canvasContext: x, viewport: vp }).promise; if (run !== toneRun) return;
+    const d = x.getImageData(0, 0, c.width, c.height).data, bins = new Map();
+    for (let i = 0; i < d.length; i += 4) { const k = (d[i] >> 5) << 10 | (d[i + 1] >> 5) << 5 | d[i + 2] >> 5, b = bins.get(k) || { n: 0, f: new Map() }, j = (d[i] >> 1) << 16 | (d[i + 1] >> 1) << 8 | d[i + 2] >> 1; b.n++; b.f.set(j, (b.f.get(j) || 0) + 1); bins.set(k, b); }
+    let best = null, top = -1;
+    for (const b of bins.values()) {   // an area of one flat colour, such as a title band, counts for more than a shaded one
+      const [j, m] = [...b.f].reduce((p, q) => q[1] > p[1] ? q : p), q = [j >> 16, j >> 8 & 127, j & 127].map(t => t * 2), hi = Math.max(...q), lo = Math.min(...q), l = (hi + lo) / 510, s = b.n * (.4 + m / b.n) * (.35 + (hi - lo) / 160) * (1.35 - l); if (s > top) { top = s; best = q; }
+    }
+    const l = (Math.max(...best) + Math.min(...best)) / 510, f = l > .8 ? .8 / l : 1, up = l < .09 ? 26 - l * 255 : 0;
+    tone = '#' + best.map(t => Math.max(0, Math.min(255, Math.round(t * f + up))).toString(16).padStart(2, '0')).join('');
+    $('backdrop').replaceChildren(c); paintCloth();
+  } catch (e) { console.error(e); }
+}
+// How much of the book's edge to show round the pages, for a page of height h.
+const boardEdge = h => hard() ? Math.max(6, Math.round(h * .02)) : 0, blockEdge = h => hard() ? Math.max(3, Math.round(h * .011)) : 0;
+function layBoards(wrap) {
+  boardsNow = null; document.body.classList.toggle('hardback', hard()); if (!hard()) return;
+  const e = boardEdge(pageH), k = blockEdge(pageH), b = document.createElement('div'); b.id = 'boards'; b.style.cssText = 'width:0;height:0';
+  const part = (cls, l, t, w, h) => { const x = document.createElement('div'); x.className = cls; x.style.cssText = `left:${l}px;top:${t}px;width:${w}px;height:${h}px`; b.appendChild(x); return x; }, H = pageH / 2, sp = Math.round(pageW * .034);
+  const L = part('bd bl', -pageW - k - e, -H - e, pageW + k + e, pageH + 2 * e), Rt = part('bd br', 0, -H - e, pageW + k + e, pageH + 2 * e), S = part('sp', -sp, -H - e, 2 * sp, pageH + 2 * e), pl = part('pe', -pageW - k, -H + 1, k, pageH - 2), pr = part('pe', pageW, -H + 1, k, pageH - 2);
+  wrap.appendChild(b); const n = book.length; boardsNow = { B: b, el: wrap.querySelector('.stf__parent'), L, R: Rt, S, pl, pr, k, n, shut: n > 1 && n % 2 === 0, was: '' };
+  document.body.style.setProperty('--cx', (pageW + k + e) / pageW); document.body.style.setProperty('--cy', (pageH + 2 * e) / pageH);
+  book[0].el.classList.add('cv', 'front'); if (boardsNow.shut) book[n - 1].el.classList.add('cv', 'back');
+  const render = flip.getRender(), draw = render.drawFrame.bind(render); render.drawFrame = () => { draw(); setBoards(); }; setBoards();
+}
+// Open and close the boards in step with the cover as it swings over.
+function setBoards() {
+  const b = boardsNow; if (!b || !flip) return; const at = flip.getCurrentPageIndex(), calc = flip.getFlipController().getCalculation(), last = b.n - 1;
+  const first = at === 0, end = b.shut && at >= last; let l = first ? 0 : 1, r = end ? 0 : 1, x = first ? -1 : end ? 1 : 0;
+  if (calc) {
+    const p = Math.max(0, Math.min(100, calc.getFlippingProgress())) / 100, c = Math.cos(Math.PI * p), go = p * p * (3 - 2 * p), back = calc.getDirection() === 1;
+    if (first && !back) l = Math.max(0, -c); if (!first && back && at <= 2) l = Math.max(0, c);
+    if (!end && !back && b.shut && at >= last - 2) r = Math.max(0, c); if (end && back) r = Math.max(0, -c);
+    if (first) x = back ? -1 : go - 1; else if (end) x = back ? 1 - go : 1; else if (back && at <= 2) x = -go; else if (!back && b.shut && at >= last - 2) x = go;
+  }
+  const now = l.toFixed(3) + r.toFixed(3) + x.toFixed(4) + at; if (now === b.was) return; b.was = now;
+  b.el.style.translate = b.B.style.translate = x ? (x * pageW / 2).toFixed(1) + 'px 0' : '';   // a closed book sits in the middle
+  b.L.style.transform = `scaleX(${l})`; b.R.style.transform = `scaleX(${r})`; b.L.style.visibility = l ? '' : 'hidden'; b.R.style.visibility = r ? '' : 'hidden'; b.S.style.visibility = l > .98 && r > .98 ? '' : 'hidden';
+  // the block of pages moves from one side to the other as you read
+  const f = b.n > 3 ? Math.min(1, Math.max(0, at / last)) : .5, wl = Math.max(2, Math.round(b.k * (.35 + .65 * f))), wr = Math.max(2, Math.round(b.k * (1 - .65 * f)));
+  b.pl.style.width = wl + 'px'; b.pl.style.left = -pageW - wl + 'px'; b.pr.style.width = wr + 'px'; b.pl.style.visibility = l > .98 ? '' : 'hidden'; b.pr.style.visibility = r > .98 && !first ? '' : 'hidden';
 }
 // The page-turn library always makes the covers stiff, so soften them once it has loaded the pages.
 function softenCovers() {
@@ -351,6 +418,7 @@ async function setSplit(m) {
 }
 // Work out the page shape, then build the book open at page n.
 async function layOut(n) {
+  readTone(pdf);
   const v = (await pdf.getPage(1)).getViewport({ scale: 1 }); pageAspect = v.width / v.height;
   $('animOn').checked = settings.enabled; $('docMeta').textContent = '· ' + pdf.numPages + ' pages';
   buildBook(n <= 1 ? 0 : Math.max(0, bookList().indexOf(n))); buildToc();
@@ -372,7 +440,7 @@ function buildBook(startIdx) {
   flip = null;
   const wrap = $('bookWrap'); wrap.innerHTML = '';
   const list = bookList();
-  const st = $('stage'), availW = st.clientWidth - 90, availH = st.clientHeight - 24;
+  const st = $('stage'), rim = boardEdge((st.clientHeight - 24) / 1.05), availW = st.clientWidth - 90 - 2 * rim - 2 * blockEdge(rim * 50), availH = st.clientHeight - 24 - 2 * rim;
   pageW = Math.floor(Math.min(availW / 2, availH * pageAspect)); pageH = Math.floor(pageW / pageAspect);
   const el = document.createElement('div'); wrap.appendChild(el);
   book = list.map((n, i) => {
@@ -390,7 +458,7 @@ function buildBook(startIdx) {
     drawShadow: true, maxShadowOpacity: 0.5, flippingTime: 800, mobileScrollSupport: false,
     startPage: Math.min(startIdx || 0, book.length - 1) });
   flip.loadFromHTML(book.map(p => p.el));
-  softenCovers();
+  softenCovers(); layBoards(wrap);
   buildThumbs();
   drawRibbons();
   flip.on('flip', () => { updateUI(); renderAround(); });
@@ -411,7 +479,7 @@ function zoomMove(smooth) {
     return at - off.o - pos * zoom;
   };
   const vis = visibleIdx(), left = (w.offsetWidth - 2 * pageW) / 2, one = vis.length === 1;
-  const px = left + (one && vis[0] === 0 ? pageW : 0), pw = one ? pageW : 2 * pageW;
+  const px = left + (one ? (boardsNow && (vis[0] === 0 || boardsNow.shut) ? pageW / 2 : vis[0] === 0 ? pageW : 0) : 0), pw = one ? pageW : 2 * pageW;
   const homeX = (vw - 2 * pageW * zoom) / 2 + (px - left) * zoom;
   zx = fit(px, pw, { o: w.offsetLeft, z: zx }, vw, 56, 56, homeX);
   zy = fit((w.offsetHeight - pageH) / 2, pageH, { o: w.offsetTop, z: zy }, vh, 16, 72, (vh - pageH * zoom) / 2);
@@ -440,7 +508,7 @@ function showZoom(on, z) {
   if (on) {
     $('stage').classList.add('zoomed');
     // start in the middle of what is showing, so a cover on its own is centred too
-    const vis = visibleIdx(), dx = vis.length > 1 ? 0 : (vis[0] === 0 ? pageW / 2 : -pageW / 2);
+    const vis = visibleIdx(), dx = vis.length > 1 || boardsNow ? 0 : (vis[0] === 0 ? pageW / 2 : -pageW / 2);
     zoomTo(z || 2, $('stage').clientWidth / 2 + dx, $('stage').clientHeight / 2, true);
   } else {
     zoom = 1; zx = zy = 0; if (flip) zoomMove(true);
@@ -585,7 +653,7 @@ function drawHits(P, bi) {
 
 // ---------- history: recent magazines and the page reached, and favourites ----------
 // Kept in this browser and, if you choose, in the LuxFolio file. Never recorded by a shareable copy, and never written into one.
-const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders', 'shut', 'inside', 'libIn', 'animDef'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders', 'shut', 'inside', 'libIn', 'animDef', 'cloth', 'backing'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
 const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
 let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
@@ -2041,7 +2109,7 @@ function bendRegion(src, sx, sy, T, underlay) {
 
 async function renderPage(bi, preview) {
   const P = book[bi];
-  if (!P || P.n == null || P.rendered || P.rendering) return;
+  if (!pdf || !P || P.n == null || P.rendered || P.rendering) return;
   P.rendering = true;
   const gen = renderGen;
   try {
@@ -2423,7 +2491,7 @@ async function saveShareable() {
   const clean = JSON.parse(JSON.stringify(settings));
   delete clean.at; for (const p of Object.values(clean.pics)) { if (p.video) { p.video.name = 'Video'; delete p.video.v; } if (p.slides) { delete p.slides.names; delete p.slides.v; } }
   if (lost && !confirm(lost + (lost === 1 ? ' video or slideshow picture' : ' videos or slideshow pictures') + ' could not be found, so the copy would be without ' + (lost === 1 ? 'it' : 'them') + '. Choosing your LuxFolio folder in Settings may bring ' + (lost === 1 ? 'it' : 'them') + ' back. Make the copy anyway?')) return;
-  const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, split, videos, slides, pdf: toB64(pdfBytes) };
+  const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, cloth, backing, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, split, videos, slides, pdf: toB64(pdfBytes) };
   const tag = '<script id="embedded" type="application/json">' + JSON.stringify(data).replace(/</g, '\\u003c') + '<\/script>\n';
   const close = '</' + 'body>', pos = SOURCE.lastIndexOf(close);
   const out = new Blob([SOURCE.slice(0, pos) + tag + SOURCE.slice(pos)], { type: 'text/html' });
@@ -2552,6 +2620,9 @@ $('btnBack').onclick = () => { if (flip) { flip.turnToPage(book.length - 1); set
 const switchBinding = b => { if (shared && !cover) return; setBinding(b); if (flip) buildBook(flip.getCurrentPageIndex()); };
 document.querySelectorAll('[data-bind]').forEach(b => b.onclick = () => switchBinding(b.dataset.bind));
 $('pickBook').onclick = () => switchBinding('book');
+for (const [c, name] of CLOTHS) { const b = document.createElement('button'); b.dataset.c = c; b.title = name; b.setAttribute('aria-label', name); if (isHex(c)) b.style.background = c; b.onclick = () => setCloth(c); $('clothPick').appendChild(b); }
+{ const l = document.createElement('label'), i = document.createElement('input'); l.title = 'Choose your own colour'; i.type = 'color'; i.setAttribute('aria-label', 'Choose your own colour'); i.value = '#17384a'; i.oninput = () => setCloth(i.value); l.appendChild(i); $('clothPick').appendChild(l); }
+document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => setBacking(b.dataset.back));
 $('pickMag').onclick = () => switchBinding('magazine');
 document.querySelectorAll('[data-fin]').forEach(b => b.onclick = () => setFinish(b.dataset.fin));
 $('stage').addEventListener('mousemove', e => {
@@ -2800,7 +2871,7 @@ new ResizeObserver(() => {
 // A shareable copy carries its PDF and settings inside it and opens straight to the book.
 document.addEventListener('DOMContentLoaded', () => {
   const emb = $('embedded');
-  setFinish(finish, false); setBinding(binding, false); setSound(soundOn, false);
+  setFinish(finish, false); setBinding(binding, false); setCloth(cloth, false); setBacking(backing, false); setSound(soundOn, false);
   $('autoEvery').value = autoEvery; $('autoLoop').checked = autoLoop; $('rememberOn').checked = remember;
   if (!emb) { syncPanel(); showRecents(); startNotes().catch(console.error); startGuide().catch(console.error); return; }
   try {
@@ -2814,7 +2885,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const comma = du.indexOf(','), mime = du.slice(5, du.indexOf(';'));
       vidURLs.set(k, URL.createObjectURL(new Blob([fromB64(du.slice(comma + 1))], { type: mime || 'video/mp4' })));
     }
-    setFinish(d.finish || 'glossy', false); setBinding(d.binding || 'book', false); setSound(d.sound !== false, false);
+    setFinish(d.finish || 'glossy', false); setBinding(d.binding || 'book', false); setCloth(d.cloth, false); setBacking(d.backing, false); setSound(d.sound !== false, false);
     if (d.auto) { autoEvery = d.auto.every || 6; autoLoop = d.auto.loop !== false; $('autoEvery').value = autoEvery; $('autoLoop').checked = autoLoop; }
     $('backCover').checked = d.backCover !== false;
     openBytes(fromB64(d.pdf), d.name, null, [1, 2].includes(d.split) ? d.split : 0);
