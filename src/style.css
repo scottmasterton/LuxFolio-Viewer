@@ -24,6 +24,11 @@
   #themeBtn { margin-left: auto; flex: none; width: 40px; height: 40px; padding: 0; justify-content: center; background: var(--bar); border-radius: 10px; }
   #themeBtn:hover:not(:disabled) { background: var(--bar); color: var(--acct); }
   #privTag:not([hidden]) ~ #themeBtn { margin-left: 0; }
+  #homeBtn { flex: none; padding: 4px 6px; margin: -4px -2px -4px -6px; border-radius: 8px; } #homeBtn:hover:not(:disabled) { background: var(--soft); } body.shared #homeBtn { pointer-events: none; }
+  #closeBtn { display: none; flex: none; width: 40px; height: 40px; padding: 0; justify-content: center; background: var(--bar); border-radius: 10px; margin-left: 4px; }
+  #closeBtn:hover:not(:disabled) { background: var(--bar); color: var(--acct); } body.loaded:not(.library):not(.shared) #closeBtn { display: inline-flex; }
+  body.one .fx.gutter { display: none; }
+  #pagesBtn > span { display: none; } #pagesBtn > span > svg { display: block; } #pagesBtn[data-p=a] .pa, #pagesBtn[data-p="1"] .p1, #pagesBtn[data-p="2"] .p2 { display: block; }
   #themeBtn .moon, :root.light #themeBtn .sun { display: none; } :root.light #themeBtn .moon { display: block; }
   #guideGrp { position: absolute; right: 16px; bottom: 14px; }
   @media (max-width: 1700px) { body.loaded #guideGrp { position: static; } }

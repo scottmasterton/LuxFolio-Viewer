@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.0 – 28 December 2026
+
+- A ✕ at the top right closes the PDF and goes back to the opening screen; the light and dark switch sits just to its left
+- The LuxFolio logo at the top left goes back to the opening screen too
+- One page at a time or two side by side: automatic shows one page when the screen is upright, such as a tablet turned on its side. Each PDF remembers its choice
+- A book shown one page at a time has plain pages, without the hardback boards
+
 ## 1.16.0 – 25 December 2026
 
 - Replace a picture with a 360° panorama: drag to look around on the page, or fill the screen with it

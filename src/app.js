@@ -207,25 +207,25 @@ function setFinish(f, keep) {
 }
 // Book: stiff covers that swing open. Magazine: soft covers that turn like every other page.
 // What PDFs that have not been opened before start with is chosen on the opening screen. After that each PDF keeps its own.
-var defLook = { b: 'magazine', c: 'auto', g: 'plain' };
+var defLook = { b: 'magazine', c: 'auto', g: 'plain', p: 'a' };
 let binding = 'magazine';
 try { binding = localStorage.getItem('fbanim:binding') || 'magazine'; } catch (e) {}
-function keepLook(f, v) { if (shared) return; if (pdf) { keepSplit(); return; } defLook[f] = v; try { localStorage.setItem({ b: 'fbanim:binding', c: 'fbanim:cloth', g: 'fbanim:backing' }[f], v); } catch (e) {} }
+function keepLook(f, v) { if (shared) return; if (pdf) { keepSplit(); return; } if (f === 'p') return; defLook[f] = v; try { localStorage.setItem({ b: 'fbanim:binding', c: 'fbanim:cloth', g: 'fbanim:backing' }[f], v); } catch (e) {} }
 function pickDefault(b) { defLook.b = b; if (!shared) try { localStorage.setItem('fbanim:binding', b); } catch (e) {} if (!pdf) setBinding(b, false); paintPick(); }
 function paintPick() {
   const b = pdf || !defLook ? defLook.b : binding, mag = b === 'magazine'; $('pickBook').classList.toggle('on', !mag); $('pickMag').classList.toggle('on', mag);
   $('pickBook').setAttribute('aria-pressed', !mag); $('pickMag').setAttribute('aria-pressed', mag);
   $('pickText').textContent = 'New PDFs open as a ' + b + '.'; $('pickText').title = $('pickMag').parentElement.title = 'How new PDFs open. Those you have opened before keep the look you last gave them.';
 }
-const tidyLook = l => l && typeof l === 'object' && (l.b === 'book' || l.b === 'magazine') ? { b: l.b, c: isHex(l.c) ? l.c.toLowerCase() : 'auto', g: l.g === 'blur' || l.g === 'grey' ? l.g : 'plain' } : null;
-const lookNow = () => ({ b: binding, c: cloth, g: backing });
+const tidyLook = l => l && typeof l === 'object' && (l.b === 'book' || l.b === 'magazine') ? { b: l.b, c: isHex(l.c) ? l.c.toLowerCase() : 'auto', g: l.g === 'blur' || l.g === 'grey' ? l.g : 'plain', p: l.p === '1' || l.p === '2' ? l.p : 'a' } : null;
+const lookNow = () => ({ b: binding, c: cloth, g: backing, p: pageMode });
 // The look this PDF had last time, or that of an earlier export of the same file.
 function lookFor(k) {
   if (splits[k] && splits[k].l) return splits[k].l; const name = k.replace(/:\d+$/, ''); let best = null;
   for (const [o, q] of Object.entries(splits)) if (q.l && o.replace(/:\d+$/, '') === name && (!best || q.at > best.at)) best = q;
   return best ? best.l : null;
 }
-function wearLook(k, given) { const l = (given && !(splits[k] && splits[k].l) ? given : lookFor(k)) || defLook; setBinding(l.b, false); setCloth(l.c, false); setBacking(l.g, false); }
+function wearLook(k, given) { const l = (given && !(splits[k] && splits[k].l) ? given : lookFor(k)) || defLook; setBinding(l.b, false); setCloth(l.c, false); setBacking(l.g, false); setPages(l.p, false); }
 let lookGiven = null;
 function setBinding(b, keep) {
   binding = b === 'magazine' ? 'magazine' : 'book';
@@ -238,9 +238,19 @@ function setBinding(b, keep) {
 // The cover colour and what lies behind the book. 'auto' takes the colour from the PDF's own cover.
 const CLOTHS = [['auto', 'Matched to the cover'], ['#b9ad9c', 'Linen'], ['#2f4a3c', 'Forest'], ['#5b2329', 'Burgundy'], ['#232325', 'Black']];
 var cloth = 'auto', backing = 'plain', tone = null, toneRun = 0, boardsNow = null;
-const isHex = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c), hard = () => binding === 'book';
+const isHex = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c), hard = () => binding === 'book' && !one;
+// One page at a time or two side by side. Automatic shows one when the reading area is taller than it is wide.
+var pageMode = 'a', one = false;
+function wantOne() { const st = $('stage'); return pageMode === '1' || (pageMode === 'a' && st.clientHeight > st.clientWidth && st.clientWidth > 0); }
+function setPages(p, keep) {
+  pageMode = p === '1' || p === '2' ? p : 'a';
+  const say = { a: 'Pages: automatic, two side by side or one when the screen is upright', 1: 'Pages: one at a time', 2: 'Pages: two side by side' }, next = { a: 'one at a time', 1: 'two side by side', 2: 'automatic' };
+  $('pagesBtn').dataset.p = pageMode; $('pagesBtn').title = say[pageMode] + '. Click for ' + next[pageMode] + ' (D)'; $('pagesBtn').setAttribute('aria-label', say[pageMode]);
+  if (keep !== false) { keepLook('p', pageMode); if (flip) buildBook(flip.getCurrentPageIndex()); }
+}
+const lefty = i => !one && i % 2 === 1, sideOf = i => one ? 'f' : i % 2 === 1 ? 'l' : 'r';   // f: a page on its own, lying flat
 try { const c = localStorage.getItem('fbanim:cloth'), b = localStorage.getItem('fbanim:backing'); if (isHex(c)) cloth = c; if (b === 'blur' || b === 'grey') backing = b; } catch (e) {}
-defLook = { b: binding === 'book' ? 'book' : 'magazine', c: cloth, g: backing };
+defLook = { b: binding === 'book' ? 'book' : 'magazine', c: cloth, g: backing, p: 'a' };
 function setCloth(c, keep) {
   cloth = isHex(c) ? c.toLowerCase() : 'auto'; if (keep !== false) keepLook('c', cloth); paintCloth();
 }
@@ -488,7 +498,7 @@ function saySplit() {
   for (const el of READING()) { if (shelf && el.contains(document.activeElement)) document.activeElement.blur(); el.classList.toggle('off', shelf); el.inert = shelf; }   // these are about the open page, not the lists
   $('sizeGrp').hidden = !body.contains('loaded') && !sizes; $('sizeGrp').classList.toggle('off', !sizes); if (!sizes && $('coverSize') === document.activeElement) $('coverSize').blur(); $('coverSize').disabled = !sizes;
 }
-const READING = () => [...['tocBtn', 'btnFront', 'favBtn'].map(i => $(i).parentNode), $('zoomBtn'), $('autoBtn'), $('soundBtn')];
+const READING = () => [...['tocBtn', 'btnFront', 'favBtn'].map(i => $(i).parentNode), $('zoomBtn'), $('autoBtn'), $('soundBtn'), $('pagesBtn')];
 let splitWant = null;
 async function chooseLayout(m) {   // quick clicks end up at the last one
   const busy = splitWant !== null; splitWant = m; if (busy) return;
@@ -510,19 +520,22 @@ async function layOut(n) {
   readTone(pdf);
   const v = (await pdf.getPage(1)).getViewport({ scale: 1 }); pageAspect = v.width / v.height;
   $('animOn').checked = settings.enabled; $('docMeta').textContent = '· ' + pdf.numPages + ' pages';
-  buildBook(n <= 1 ? 0 : Math.max(0, bookList().indexOf(n))); buildToc();
+  one = wantOne(); buildBook(n <= 1 ? 0 : Math.max(0, bookList().indexOf(n))); buildToc();
 }
 
 // ---------- book ----------
 // The pages in order, with blanks where they are needed: a spread's halves must face each other, and a back cover must sit alone.
 function bookList() {
   const N = pdf.numPages, map = pdf.map, list = [];
+  if (one) { for (let n = 1; n <= N; n++) list.push(n); return list; }   // one at a time: no pages need to face each other
   for (let n = 1; n <= N; n++) { if (map && map[n - 1].r === false && list.length % 2 === 0 && n < N) list.push(null); list.push(n); }
   if ($('backCover').checked && list.length > 2 && list.length % 2 === 1 && !(map && map[N - 1].r)) list.splice(list.length - 1, 0, null);
   return list;
 }
 function buildBook(startIdx) {
   if (!pdf) return;
+  { const was = one; one = wantOne(); document.body.classList.toggle('one', one);   // one page or two: carry on from the same page
+    if (was !== one && book.length) { const at = Math.max(0, Math.min(book.length - 1, startIdx || 0)), n = [at, at + 1, at - 1].map(i => book[i] && book[i].n).find(Boolean); startIdx = n ? Math.max(0, bookList().indexOf(n)) : 0; } }
   renderGen++;
   book.forEach(stopVideos);
   try { if (flip) flip.destroy(); } catch (e) {}
@@ -530,7 +543,7 @@ function buildBook(startIdx) {
   const wrap = $('bookWrap'); wrap.innerHTML = '';
   const list = bookList();
   const st = $('stage'), rim = boardEdge((st.clientHeight - 24) / 1.05), availW = st.clientWidth - 90 - 2 * rim - 2 * blockEdge(rim * 50), availH = st.clientHeight - 24 - 2 * rim;
-  pageW = Math.floor(Math.min(availW / 2, availH * pageAspect)); pageH = Math.floor(pageW / pageAspect);
+  pageW = Math.floor(Math.min(one ? st.clientWidth - 90 : availW / 2, availH * pageAspect)); pageH = Math.floor(pageW / pageAspect);
   const el = document.createElement('div'); wrap.appendChild(el);
   book = list.map((n, i) => {
     const d = document.createElement('div'); d.className = 'page' + (n == null ? ' blank' : '');
@@ -538,12 +551,12 @@ function buildBook(startIdx) {
     const inner = document.createElement('div'); inner.className = 'pg';
     if (n != null) inner.innerHTML = '<div class="loading">…</div>';
     d.appendChild(inner);
-    const side = i % 2 === 1 ? 'l' : 'r';   // left-hand pages fold on their right edge, and vice versa
+    const side = lefty(i) ? 'l' : 'r';   // left-hand pages fold on their right edge, and vice versa
     d.insertAdjacentHTML('beforeend', `<div class="fx gutter ${side}"></div><div class="fx gloss"></div>`);
     el.appendChild(d);
     return { n, el: d, inner, rendered: false, rendering: false, images: [], sprites: [], played: false };
   });
-  flip = new St.PageFlip(el, { width: pageW, height: pageH, size: 'fixed', showCover: true, usePortrait: false,
+  flip = new St.PageFlip(el, { width: pageW, height: pageH, size: 'fixed', showCover: true, usePortrait: one, autoSize: !one,
     drawShadow: true, maxShadowOpacity: 0.5, flippingTime: 800, mobileScrollSupport: false,
     startPage: Math.min(startIdx || 0, book.length - 1) });
   flip.loadFromHTML(book.map(p => p.el));
@@ -569,8 +582,8 @@ function zoomMove(smooth) {
       : Math.max(view - len - hi, Math.min(lo, off.o + off.z + pos * zoom));
     return at - off.o - pos * zoom;
   };
-  const vis = visibleIdx(), left = (w.offsetWidth - 2 * pageW) / 2, one = vis.length === 1;
-  const px = left + (one ? (boardsNow && (vis[0] === 0 || boardsNow.shut) ? pageW / 2 : vis[0] === 0 ? pageW : 0) : 0), pw = one ? pageW : 2 * pageW;
+  const vis = visibleIdx(), left = (w.offsetWidth - 2 * pageW) / 2, single = vis.length === 1;
+  const px = left + (single ? (one ? pageW / 2 : boardsNow && (vis[0] === 0 || boardsNow.shut) ? pageW / 2 : vis[0] === 0 ? pageW : 0) : 0), pw = single ? pageW : 2 * pageW;
   const homeX = (vw - 2 * pageW * zoom) / 2 + (px - left) * zoom;
   zx = fit(px, pw, { o: w.offsetLeft, z: zx }, vw, 56, 56, homeX);
   zy = fit((w.offsetHeight - pageH) / 2, pageH, { o: w.offsetTop, z: zy }, vh, 16, 72, (vh - pageH * zoom) / 2);
@@ -599,7 +612,7 @@ function showZoom(on, z) {
   if (on) {
     $('stage').classList.add('zoomed');
     // start in the middle of what is showing, so a cover on its own is centred too
-    const vis = visibleIdx(), dx = vis.length > 1 || boardsNow ? 0 : (vis[0] === 0 ? pageW / 2 : -pageW / 2);
+    const vis = visibleIdx(), dx = vis.length > 1 || boardsNow || one ? 0 : (vis[0] === 0 ? pageW / 2 : -pageW / 2);
     zoomTo(z || 2, $('stage').clientWidth / 2 + dx, $('stage').clientHeight / 2, true);
   } else {
     zoom = 1; zx = zy = 0; if (flip) zoomMove(true);
@@ -624,7 +637,7 @@ async function sharpen() {
       const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
       await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
       if (run !== sharpRun || !P.rendered || !P.full) { c.width = 0; if (run !== sharpRun) return; continue; }
-      const T = curveTable(c.width, c.height, i % 2 === 1 ? 'l' : 'r', i === 0 || i === book.length - 1);
+      const T = curveTable(c.width, c.height, sideOf(i), i === 0 || i === book.length - 1);
       const b = bendRegion(c, 0, 0, T, true).canvas; c.width = 0;
       b.className = 'base'; b.style.visibility = P.full.style.visibility;
       if (P.sharp) { P.sharp.remove(); P.sharp.width = 0; }
@@ -733,7 +746,7 @@ function drawHits(P, bi) {
   if (!P || !P.el) return;
   P.el.querySelectorAll('.hit').forEach(h => h.remove());
   if (side !== 'find' || P.n == null) return;
-  const T = curveTable(1000, 1000, bi % 2 === 1 ? 'l' : 'r', bi === 0 || bi === book.length - 1);   // follow the bend at the spine
+  const T = curveTable(1000, 1000, sideOf(bi), bi === 0 || bi === book.length - 1);   // follow the bend at the spine
   hits.forEach((h, i) => { if (h.n === P.n) for (const b of h.boxes) {
     const d = document.createElement('div'), x0 = T.inv(b.x0 * 1000) / 10, x1 = T.inv(b.x1 * 1000) / 10;
     d.className = 'hit' + (i === hitNow ? ' now' : '');
@@ -1813,7 +1826,7 @@ function drawRibbons() {
     if (!q) { if (was) was.remove(); continue; }
     const b = was || document.createElement('button'); b.className = 'ribbon'; b.title = q.t || 'Page ' + P.n + ' is bookmarked. Click to add a note.'; b.setAttribute('aria-label', 'Bookmark on page ' + P.n);
     if (was) continue;
-    b.style[book.indexOf(P) % 2 ? 'left' : 'right'] = Math.min(Math.hypot(pageW, pageH) / 5 + 10, pageW - 70) + 'px';   // clear of the corner that lifts when the mouse comes near
+    b.style[lefty(book.indexOf(P)) ? 'left' : 'right'] = Math.min(Math.hypot(pageW, pageH) / 5 + 10, pageW - 70) + 'px';   // clear of the corner that lifts when the mouse comes near
     for (const ev of ['mousedown', 'touchstart', 'pointerdown']) b.addEventListener(ev, e => e.stopPropagation());
     b.addEventListener('click', e => { e.stopPropagation(); noteFor && noteFor.n === P.n && !$('note').hidden ? closeNote(true) : openNote(P.n); });
     P.el.appendChild(b);
@@ -1898,7 +1911,7 @@ function sayNote() {
 }
 function placeNote() {   // beside the page it belongs to, and always fully on screen
   const el = $('note'), P = book.find(q => q.n === (noteFor.n || noteFor.pick[noteFor.pick.length - 1])); if (!P) return;
-  const r = P.el.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, left = book.indexOf(P) % 2 === 1;
+  const r = P.el.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, left = lefty(book.indexOf(P));
   let x = left ? r.left + 26 : r.right - w - 26; const y = r.top + (noteFor.pick ? 30 : Math.min(78, r.height * .16));
   if (noteFor.pick) x = r.left - w / 2;
   el.style.left = Math.max(10, Math.min(innerWidth - w - 10, x)) + 'px'; el.style.top = Math.max(10, Math.min(innerHeight - h - 10, y)) + 'px';
@@ -2052,7 +2065,7 @@ function markToc() {
   scrollToRow(box, cur);
 }
 function buildThumbs() {
-  const k = book.map(P => P.n).join();
+  const k = (one ? '1:' : '') + book.map(P => P.n).join();
   if (thumbPdf === pdf && thumbKey === k) return;
   if (thumbPdf !== pdf) thumbCanvas = new Map();
   thumbPdf = pdf; thumbKey = k; thumbQueue = [];
@@ -2067,10 +2080,10 @@ function buildThumbs() {
   }, { root: box, rootMargin: '300px 0px' });
   let row = null;
   book.forEach((P, i) => {
-    if (i === 0 || i % 2 === 1) { row = document.createElement('div'); row.className = 'tspread'; row.dataset.first = i; box.appendChild(row); }
+    if (one || i === 0 || i % 2 === 1) { row = document.createElement('div'); row.className = 'tspread'; row.dataset.first = i; box.appendChild(row); }
     const b = document.createElement('button'), pg = document.createElement('span'), num = document.createElement('span');
     b.title = P.n ? 'Go to page ' + P.n : 'Blank page'; b.setAttribute('aria-label', b.title);
-    const alone = i === 0 || (i % 2 === 1 && i === book.length - 1);
+    const alone = one || i === 0 || (i % 2 === 1 && i === book.length - 1);
     pg.className = 'tpage' + (alone ? '' : i % 2 === 1 ? ' l' : ' r'); pg.style.aspectRatio = pageAspect;
     num.className = 'tnum'; num.textContent = P.n || '';
     b.append(pg, num); row.appendChild(b);
@@ -2105,6 +2118,7 @@ function markThumbs() {
 function visibleIdx() {
   if (!flip) return [];
   const i = flip.getCurrentPageIndex(), L = book.length;
+  if (one) return i < L ? [i] : [];
   if (i === 0) return [0];
   const a = i % 2 === 1 ? i : i - 1, r = [a];
   if (a + 1 < L) r.push(a + 1);
@@ -2157,9 +2171,10 @@ const curveCache = new Map();
 function curveTable(W, H, side, hard) {
   const id = [W, H, side, hard].join(':');
   if (curveCache.has(id)) return curveCache.get(id);
+  const flat = side === 'f'; if (flat) side = 'r';
   // Strength of the bend: Z = how far from the spine it reaches, tMax = sideways squeeze, sMax = how much edges dip.
   // Shading-only fold with a faint sideways squeeze: no edges are bent (sMax = 0).
-  const Z = Math.round(W * 0.12), tMax = hard ? 0.3 : 0.55, sMax = 0;
+  const Z = Math.round(W * 0.12), tMax = flat ? 0 : hard ? 0.3 : 0.55, sMax = 0;
   // Outside the curve zone nothing moves. Inside it, the paper's true width is longer than what
   // we see, so the last sliver of the page tucks into the fold (as on a real magazine).
   const vd = new Float64Array(W + 1), sd = new Float64Array(W + 1);   // by distance d from the fold
@@ -2246,7 +2261,7 @@ async function renderPage(bi, preview) {
       await page.render({ canvasContext: x1, viewport: vp }).promise;
     }
 
-    const side = bi % 2 === 1 ? 'l' : 'r', T = curveTable(W, H, side, bi === 0 || bi === book.length - 1);
+    const T = curveTable(W, H, sideOf(bi), bi === 0 || bi === book.length - 1);
     const bentFull = bendRegion(c0, 0, 0, T, true).canvas;
     const bentBase = c1 === c0 ? bentFull : bendRegion(c1, 0, 0, T, true).canvas;
     bentFull.className = 'base'; bentBase.className = 'base';
@@ -2309,7 +2324,7 @@ async function renderPage(bi, preview) {
       const el = document.createElement('div'); el.className = 'sprite';
       Object.assign(el.style, { left: s.r.x * 100 + '%', top: s.r.y * 100 + '%', width: s.r.w * 100 + '%', height: s.r.h * 100 + '%' });
       P.inner.appendChild(el);
-      const sp = { el, r: s.r, n: P.n, idx: s.m.idx, order: s.order, side: bi % 2 === 1 ? 'left' : 'right' };
+      const sp = { el, r: s.r, n: P.n, idx: s.m.idx, order: s.order, side: lefty(bi) ? 'left' : 'right' };
       const sl = slidesOf(P.n, s.m.idx);
       if (sl && s.surls && s.surls.length) { el.appendChild(buildReel(sp, s.canvas, s.surls, sl)); return sp; }
       el.appendChild(s.canvas);
@@ -2381,10 +2396,10 @@ async function picsOn(n) {
 }
 // Everything to look at on the two pages open at i, in reading order.
 async function spreadPics(i) {
-  const a = i === 0 ? 0 : i % 2 ? i : i - 1, sides = (a === 0 ? [0] : [a, a + 1]).map(b => book[b] && book[b].n).map(n => n || 0), got = [];
+  const a = one || i === 0 ? i : i % 2 ? i : i - 1, sides = (one || a === 0 ? [a] : [a, a + 1]).map(b => book[b] && book[b].n).map(n => n || 0), got = [];
   for (const n of sides) got.push(n ? await picsOn(n) : { pics: [], l: [], r: [] });
   const L = got[0].pics.slice(), Q = got[1] ? got[1].pics.slice() : [];
-  if (a && got[1]) {   // one picture across both pages
+  if (a && got[1] && !one) {   // one picture across both pages
     const p = L.find(q => q.x + q.w > .99 && q.h > .3), o = Q.find(q => q.x < .01 && q.h > .3);
     if (p && o && Math.abs(p.y - o.y) < .015 && Math.abs(p.h - o.h) < .02) {
       let s = 0, m = 0; for (let j = 0; j < 64; j++) { const y = (j + .5) / 64; if (y < p.y || y > p.y + p.h) continue; m += 3; for (let z = 0; z < 3; z++) s += Math.abs(got[0].r[j * 3 + z] - got[1].l[j * 3 + z]); }
@@ -2447,7 +2462,8 @@ async function openPhoto(n, test) {
 // The next photo, going on to the pages after when these two have no more.
 async function findPhoto(dir) {
   let at = show.at + dir; if (show.list[at]) return { list: show.list, at };
-  for (let i = show.list[0].i + (dir > 0 ? (show.list[0].i ? 2 : 1) : (show.list[0].i === 1 ? -1 : -2)); i >= 0 && i < book.length; i += dir > 0 ? (i ? 2 : 1) : (i === 1 ? -1 : -2)) { const list = await spreadPics(i); if (list.length) return { list, at: dir > 0 ? 0 : list.length - 1 }; }
+  const step = i => one ? dir : dir > 0 ? (i ? 2 : 1) : (i === 1 ? -1 : -2);
+  for (let i = show.list[0].i + step(show.list[0].i); i >= 0 && i < book.length; i += step(i)) { const list = await spreadPics(i); if (list.length) return { list, at: dir > 0 ? 0 : list.length - 1 }; }
   return null;
 }
 async function stepPhoto(dir) {
@@ -2467,13 +2483,13 @@ function photoAt(x, y) {
   if (!photoOn || editMode || !flip) return null;
   for (const i of visibleIdx()) {
     const P = book[i]; if (!P || P.n == null || !P.rendered) continue; const r = P.inner.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
-    const u = (x - r.left) / r.width, v = (y - r.top) / r.height; if (i % 2 ? u < .06 : u > .94) return null;
+    const u = (x - r.left) / r.width, v = (y - r.top) / r.height; if (one ? u < .06 || u > .94 : i % 2 ? u < .06 : u > .94) return null;
     const m = P.images.filter(q => q.w * q.h >= PHMIN && u >= q.x && u <= q.x + q.w && v >= q.y && v <= q.y + q.h).pop(); return m ? { n: P.n, idx: m.idx } : null;
   }
   return null;
 }
 function bigButton(P, bi) {
-  const b = document.createElement('button'); b.className = 'phbtn'; b.title = 'Fill the screen with this photo'; b.setAttribute('aria-label', b.title); b.innerHTML = EXPAND; b.style[bi % 2 ? 'left' : 'right'] = '14px';
+  const b = document.createElement('button'); b.className = 'phbtn'; b.title = 'Fill the screen with this photo'; b.setAttribute('aria-label', b.title); b.innerHTML = EXPAND; b.style[lefty(bi) ? 'left' : 'right'] = '14px';
   for (const ev of ['mousedown', 'touchstart', 'pointerdown']) b.addEventListener(ev, e => e.stopPropagation());
   b.addEventListener('click', e => { e.stopPropagation(); openPhoto(P.n, q => q.n === P.n && q.w * q.h > MAX_AREA || q.mate && q.mate.n === P.n && q.mate.w * q.mate.h > MAX_AREA); }); P.el.appendChild(b);
 }
@@ -2731,7 +2747,7 @@ async function saveShareable() {
   const clean = JSON.parse(JSON.stringify(settings));
   delete clean.at; for (const p of Object.values(clean.pics)) { if (p.video) { p.video.name = p.video.pano ? 'Panorama' : 'Video'; delete p.video.v; } if (p.slides) { delete p.slides.names; delete p.slides.v; } }
   if (lost && !confirm(lost + (lost === 1 ? ' video or slideshow picture' : ' videos or slideshow pictures') + ' could not be found, so the copy would be without ' + (lost === 1 ? 'it' : 'them') + '. Choosing your LuxFolio folder in Settings may bring ' + (lost === 1 ? 'it' : 'them') + ' back. Make the copy anyway?')) return;
-  const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, cloth, backing, photo: photoOn, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, split, videos, slides, pdf: toB64(pdfBytes) };
+  const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, cloth, backing, pages: pageMode, photo: photoOn, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, split, videos, slides, pdf: toB64(pdfBytes) };
   const tag = '<script id="embedded" type="application/json">' + JSON.stringify(data).replace(/</g, '\\u003c') + '<\/script>\n';
   const close = '</' + 'body>', pos = SOURCE.lastIndexOf(close);
   const out = new Blob([SOURCE.slice(0, pos) + tag + SOURCE.slice(pos)], { type: 'text/html' });
@@ -2844,6 +2860,9 @@ $('prevArrow').onclick = () => flip && flip.flipPrev();
 $('nextArrow').onclick = () => flip && flip.flipNext();
 $('backCover').onchange = () => { if (pdf) buildBook(0); };
 for (const b of $('splitGrp').children) b.onclick = () => chooseLayout(+b.dataset.split);
+$('pagesBtn').onclick = () => { setPages({ a: '1', 1: '2', 2: 'a' }[pageMode]); toast(pageMode === 'a' ? 'Two pages when the screen is wide, one when it is upright' : pageMode === '1' ? 'One page at a time' : 'Two pages side by side'); };
+$('homeBtn').onclick = () => { $('homeBtn').blur(); if (shared) return; if (pdf && !document.body.classList.contains('library')) showLibrary(true); };
+$('closeBtn').onclick = closeDoc;
 $('animOn').onchange = e => { settings.enabled = e.target.checked; save(); rerender(); book.forEach(drawBoxes); };
 $('editBtn').onclick = () => toggleEdit();
 $('shareBtn').onclick = saveShareable;
@@ -2883,6 +2902,19 @@ $('stage').addEventListener('mousemove', e => {
   document.body.style.setProperty('--gx', (80 - (e.clientX - r.left) / r.width * 60) + '%');
 });
 $('openBtn').onclick = () => showLibrary(!document.body.classList.contains('library'));
+// Close the PDF and go back to the opening screen. Its place, look and notes are kept as usual.
+function closeDoc() {
+  if (!pdf || shared) return; $('closeBtn').blur();
+  if (show) closePhoto(); if (editMode) toggleEdit(true); if (!$('menu').hidden) showMenu(false);
+  closeNote(); setAuto(false); showZoom(false); resetFind(); book.forEach(stopVideos); forgetVideoURLs();
+  try { if (flip) flip.destroy(); } catch (e) {} flip = null; book = []; boardsNow = null; renderGen++; $('bookWrap').innerHTML = '';
+  const old = pdf; pdf = null; try { old.destroy(); } catch (e) {} try { if (old.raw) old.raw.destroy(); } catch (e) {}
+  pdfBytes = null; docHandle = null; storeKey = ''; docTitle = ''; fileName = ''; split = 0; wide = false; selected = null; settings = defaults();
+  thumbPdf = null; thumbKey = ''; if (thumbWatch) thumbWatch.disconnect(); $('thumbList').innerHTML = ''; $('tocList').innerHTML = ''; $('docMeta').textContent = '';
+  docPriv = false; document.body.classList.remove('private', 'loaded', 'hardback', 'one'); $('privTag').hidden = true; $('title').textContent = 'LuxFolio Viewer'; setTitle('LuxFolio Viewer');
+  $('backdrop').replaceChildren(); tone = null; setBinding(defLook.b, false); setCloth(defLook.c, false); setBacking(defLook.g, false); setPages('a', false);
+  showLibrary(false); showRecents(); saySplit(); paintPick();
+}
 $('libClose').onclick = () => showLibrary(false);
 $('chooseBtn').onclick = () => chooseFile();
 $('favBtn').onclick = toggleDocFav;
@@ -3104,6 +3136,7 @@ document.addEventListener('keydown', e => {
   else if ((e.key === 'n' || e.key === 'N') && !shared) $('notesBtn').click();
   else if ((e.key === 'o' || e.key === 'O') && (!shared || cover)) $('openBtn').click();
   else if (e.key === 't' || e.key === 'T') $('thumbsBtn').click();
+  else if (e.key === 'd' || e.key === 'D') $('pagesBtn').click();
   else if (e.key === 'z' || e.key === 'Z') { if (!e.ctrlKey && !e.metaKey) $('zoomBtn').click(); }
   else if (e.key === 'Escape') showZoom(false);
   else if ((e.key === '+' || e.key === '=') && !e.ctrlKey && !e.metaKey) zoomStep(1);
@@ -3148,7 +3181,7 @@ new ResizeObserver(() => {
 // A shareable copy carries its PDF and settings inside it and opens straight to the book.
 document.addEventListener('DOMContentLoaded', () => {
   const emb = $('embedded');
-  setFinish(finish, false); setBinding(binding, false); setCloth(cloth, false); setBacking(backing, false); setPhotoOn(photoOn, false); setSound(soundOn, false);
+  setFinish(finish, false); setBinding(binding, false); setCloth(cloth, false); setBacking(backing, false); setPages('a', false); setPhotoOn(photoOn, false); setSound(soundOn, false);
   $('autoEvery').value = autoEvery; $('autoLoop').checked = autoLoop; $('rememberOn').checked = remember;
   if (!emb) { syncPanel(); showRecents(); startNotes().catch(console.error); startGuide().catch(console.error); return; }
   try {
@@ -3162,7 +3195,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const comma = du.indexOf(','), mime = du.slice(5, du.indexOf(';'));
       vidURLs.set(k, URL.createObjectURL(new Blob([fromB64(du.slice(comma + 1))], { type: mime || 'video/mp4' })));
     }
-    setFinish(d.finish || 'glossy', false); setBinding(d.binding || 'book', false); setCloth(d.cloth, false); setBacking(d.backing, false); setPhotoOn(d.photo !== false, false); setSound(d.sound !== false, false);
+    setFinish(d.finish || 'glossy', false); setBinding(d.binding || 'book', false); setCloth(d.cloth, false); setBacking(d.backing, false); setPages(d.pages, false); setPhotoOn(d.photo !== false, false); setSound(d.sound !== false, false);
     if (d.auto) { autoEvery = d.auto.every || 6; autoLoop = d.auto.loop !== false; $('autoEvery').value = autoEvery; $('autoLoop').checked = autoLoop; }
     $('backCover').checked = d.backCover !== false;
     openBytes(fromB64(d.pdf), d.name, null, [1, 2].includes(d.split) ? d.split : 0);
