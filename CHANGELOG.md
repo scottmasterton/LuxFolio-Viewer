@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.0 – 25 December 2026
+
+- Replace a picture with a 360° panorama: drag to look around on the page, or fill the screen with it
+- Choose which way a panorama faces to begin with, and whether it turns slowly until it is touched
+- Panoramas are kept like added videos, and go into shareable copies without the location stored in the photo
+
 ## 1.15.0 – 20 December 2026
 
 - Click a photo to fill the screen with it, and use the arrow keys to go through the rest; a picture across two pages is shown whole

@@ -83,6 +83,10 @@
       <div class="row"><label>Video</label><span id="selVid" class="val" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span></div>
       <div class="row"><label></label><button id="vidAddBtn">🎬 Replace with video…</button><button id="vidDelBtn">Remove video</button></div>
       <div class="row" id="vidOpts"><label></label><label class="opt"><input type="checkbox" id="vidSound"> Sound</label><label class="opt"><input type="checkbox" id="vidLoop"> Loop</label></div>
+      <div class="row"><label>Panorama</label><span id="selPan" class="val" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span></div>
+      <div class="row"><label></label><button id="panAddBtn">🧭 Replace with 360° panorama…</button><button id="panDelBtn">Remove panorama</button></div>
+      <div id="panOpts"><div class="row"><label for="panYaw">Starts facing</label><input type="range" id="panYaw" min="-180" max="180" step="5"><span class="val" id="panYawVal"></span></div>
+      <div class="row"><label></label><label class="opt"><input type="checkbox" id="panSpin"> Turn slowly until touched</label></div></div>
     </div>
   </div>
   <div id="slideCol" hidden>
@@ -116,6 +120,7 @@
   <input type="file" id="fileInput" accept="application/pdf,.pdf">
   <input type="file" id="settingsInput" accept="application/json,.json">
   <input type="file" id="videoInput" accept="video/mp4,video/webm,video/quicktime,video/*">
+  <input type="file" id="panoInput" accept="image/jpeg,image/png,image/webp">
   <input type="file" id="guideInput" accept="application/pdf,.pdf">
   <input type="file" id="slidesInput" accept="image/*" multiple>
   <div class="grp needsBook">

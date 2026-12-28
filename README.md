@@ -22,7 +22,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 - Table of contents, page thumbnails and search
 - Zoom up to 400% that stays sharp
 - Auto-play and page-turn sound
-- Pictures that slide into place, and pictures you can swap for a video or slideshow
+- Pictures that slide into place, and pictures you can swap for a video, a slideshow or a 360° panorama
 - Recent magazines and favourites, reopened at the page you left
 - A library of everything in up to three PDF folders, by subfolder, with search by name or for words inside the PDFs
 - PDFs saved as two-page spreads can be shown as single pages
@@ -51,7 +51,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 
 Nothing is sent anywhere. Recent magazines, favourites, bookmarks and notes, reading positions, animations, videos and preferences are kept in your own browser, and **Settings > Clear saved details** removes them. Searches are never saved.
 
-A shareable copy contains the PDF, its animations and any videos or slideshow pictures you added. It contains no history, no favourites, no notes and no original file names. Details stored inside those files, such as an author name in the PDF or a location in a photo, are still there.
+A shareable copy contains the PDF, its animations and any videos or slideshow pictures you added. It contains no history, no favourites, no notes and no original file names. Details stored inside those files, such as an author name in the PDF or a location in a slideshow photo, are still there. The location is taken out of 360° panoramas saved as JPG.
 
 ### Keeping your lists and notes safe
 

@@ -229,6 +229,10 @@
   body.glossy .pg canvas { filter: saturate(1.1) contrast(1.06); }
   .sprite video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s; }
   .sprite video.ready { opacity: 1; }
+  .pano { position: absolute; inset: 0; overflow: hidden; pointer-events: auto; cursor: grab; touch-action: none; outline-offset: -3px; } .pano.held { cursor: grabbing; } body.editing .pano { pointer-events: none; }
+  .pano > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; animation: phin .4s ease-out; }
+  .ptag { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 60px); padding: 5px 10px; border-radius: 9px; background: rgba(20,17,15,.72); color: #efe6dc; font: 600 12px/1.3 system-ui, "Segoe UI", sans-serif; opacity: 0; transition: opacity .4s; pointer-events: none; } .pano.ready .ptag { opacity: 1; } .pano.used .ptag { opacity: 0; } .pano.big .ptag { left: 50%; bottom: 62px; transform: translateX(-50%); font-size: 14px; }
+  .pbtn { position: absolute; right: 8px; bottom: 8px; width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%; border: 0; background: rgba(20,17,15,.72); color: #efe6dc; } .pbtn:hover:not(:disabled) { background: #000; }
   .vbtn { position: absolute; right: 8px; bottom: 8px; width: 36px; height: 36px; padding: 0; justify-content: center;
     border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; font-size: 16px; pointer-events: auto; z-index: 7; }
   .vbtn:hover:not(:disabled) { background: rgba(0,0,0,.75); }

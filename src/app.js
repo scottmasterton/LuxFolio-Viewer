@@ -123,7 +123,76 @@ function reelStop(R) {
   R.items.forEach((d, j) => { d.style.transition = 'none'; d.style.transform = j ? 'translateX(100%)' : 'none'; d.style.opacity = j ? 0 : 1; d.style.zIndex = ''; });
   R.i = 0; if (R.dots) [...R.dots.children].forEach((d, k) => d.classList.toggle('on', k === 0));
 }
-function stopVideos(P) { if (P && P.sprites) P.sprites.forEach(s => { clearTimeout(s.vt); if (s.video) { s.video.pause(); } if (s.reel) reelStop(s.reel); }); }
+// ---------- 360° panoramas ----------
+// A panorama is kept the same way as a video, with pano set. It is drawn with WebGL, by working out for every dot on the
+// screen which way it looks and reading that spot from the picture. If that can't be done, the still picture stays on the page.
+const PVERT = '#version 300 es\nin vec2 p; out vec2 q; void main() { q = p; gl_Position = vec4(p, 0., 1.); }';
+const PFRAG = `#version 300 es
+precision highp float; in vec2 q; out vec4 o; uniform sampler2D t; uniform vec2 a, v; uniform float z;
+void main() {
+  vec3 d = normalize(vec3(q.x * z * a.x, q.y * z * a.y, -1.));
+  float cp = cos(v.y), sp = sin(v.y); d = vec3(d.x, d.y * cp - d.z * sp, d.y * sp + d.z * cp);
+  vec2 u = vec2(atan(d.x, -d.z) / 6.283185307 + .5 + v.x, .5 - asin(clamp(d.y, -1., 1.)) / 3.141592654);
+  vec2 dx = dFdx(u), dy = dFdy(u); dx.x -= floor(dx.x + .5); dy.x -= floor(dy.x + .5);
+  o = vec4(textureGrad(t, u, dx, dy).rgb, 1.);
+}`;
+const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+function buildPano(url, cfg, big) {
+  const el = document.createElement('div'); el.className = 'pano' + (big ? ' big' : ''); el.tabIndex = big ? -1 : 0;
+  el.setAttribute('role', 'img'); el.setAttribute('aria-label', '360° panorama. Drag to look around.');
+  const V = { el, yaw: (+cfg.yaw || 0) / 360, pitch: 0, fov: 75, run: 0 }, home = V.yaw;
+  let gl = null, cv = null, U = null, raf = 0, last = 0, held = null, touched = false, dirty = true, ro = null;
+  const spin = () => cfg.spin !== false && !touched && !calm();
+  function frame(now) {
+    if (!gl) return; raf = 0;
+    if (spin()) { V.yaw += Math.min(100, last ? now - last : 0) / 1000 * 4 / 360; dirty = true; } last = now;
+    if (dirty) {
+      dirty = false; const W = cv.width, H = cv.height, m = Math.max(W, H);
+      gl.viewport(0, 0, W, H); gl.uniform2f(U.a, W / m, H / m); gl.uniform2f(U.v, V.yaw, V.pitch); gl.uniform1f(U.z, Math.tan(V.fov * Math.PI / 360)); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    if (spin()) raf = requestAnimationFrame(frame);
+  }
+  const draw = () => { dirty = true; if (gl && !raf) { last = 0; raf = requestAnimationFrame(frame); } };
+  function look(dx, dy) { touched = true; el.classList.add('used'); V.yaw += dx; V.pitch = Math.max(-1.45, Math.min(1.45, V.pitch + dy)); draw(); }
+  V.zoom = f => { touched = true; V.fov = Math.max(30, Math.min(100, V.fov * f)); draw(); };
+  V.start = async () => {
+    if (gl) return; const run = ++V.run; let im, bmp;
+    try {
+      im = new Image(); im.src = url; await im.decode(); if (run !== V.run) return;
+      const c = document.createElement('canvas'), g = c.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false }); if (!g) return;
+      const w = Math.min(im.naturalWidth, big ? 8192 : 4096, g.getParameter(g.MAX_TEXTURE_SIZE));
+      bmp = await createImageBitmap(im, { resizeWidth: w, resizeHeight: Math.round(w / 2), resizeQuality: 'high' }); if (run !== V.run) { bmp.close(); return; }
+      const sh = (k, s) => { const o = g.createShader(k); g.shaderSource(o, s); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(o)); return o; };
+      const pr = g.createProgram(); g.attachShader(pr, sh(g.VERTEX_SHADER, PVERT)); g.attachShader(pr, sh(g.FRAGMENT_SHADER, PFRAG)); g.linkProgram(pr); if (!g.getProgramParameter(pr, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(pr)); g.useProgram(pr);
+      g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); const at = g.getAttribLocation(pr, 'p'); g.enableVertexAttribArray(at); g.vertexAttribPointer(at, 2, g.FLOAT, false, 0, 0);
+      g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, bmp); g.generateMipmap(g.TEXTURE_2D);
+      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE); bmp.close();
+      U = { a: g.getUniformLocation(pr, 'a'), v: g.getUniformLocation(pr, 'v'), z: g.getUniformLocation(pr, 'z') }; gl = g; cv = c; el.prepend(c);
+      const size = () => { const k = Math.min(2, window.devicePixelRatio || 1), W = Math.max(2, Math.round(el.clientWidth * k)), H = Math.max(2, Math.round(el.clientHeight * k)); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; draw(); } };
+      ro = new ResizeObserver(size); ro.observe(el); size(); draw(); el.classList.add('ready');
+      c.addEventListener('webglcontextlost', () => { if (gl === g) V.stop(); });
+    } catch (e) { console.error(e); }
+  };
+  V.stop = () => {
+    V.run++; cancelAnimationFrame(raf); raf = 0; if (ro) ro.disconnect(); ro = null; el.classList.remove('ready', 'used'); const g = gl; gl = null;
+    if (g) { const x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } if (cv) cv.remove(); cv = null; touched = false; held = null; V.yaw = home; V.pitch = 0; V.fov = 75;
+  };
+  for (const ev of ['mousedown', 'touchstart', 'click']) el.addEventListener(ev, e => e.stopPropagation());   // looking around must not turn the page
+  el.addEventListener('pointerdown', e => { if (e.button || e.target.closest('button')) return; if (!big) e.stopPropagation(); held = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { el.setPointerCapture(e.pointerId); } catch (x) {} el.classList.add('held'); });
+  el.addEventListener('pointermove', e => { if (!held || e.pointerId !== held.id) return; const r = el.getBoundingClientRect(), k = V.fov / Math.max(r.width, r.height); look(-(e.clientX - held.x) * k / 360, (e.clientY - held.y) * k * Math.PI / 180); held.x = e.clientX; held.y = e.clientY; });
+  for (const ev of ['pointerup', 'pointercancel']) el.addEventListener(ev, () => { held = null; el.classList.remove('held'); });
+  if (!big) el.addEventListener('keydown', e => { const m = { ArrowLeft: [-.03, 0], ArrowRight: [.03, 0], ArrowUp: [0, .12], ArrowDown: [0, -.12] }[e.key]; if (m) { e.preventDefault(); e.stopPropagation(); look(...m); } });
+  const tag = document.createElement('span'); tag.className = 'ptag'; tag.textContent = '360° · drag to look around'; el.appendChild(tag);
+  return V;
+}
+// A panorama from a drone or a phone says where it was taken. That is left out of a copy made for other people.
+async function plainJpeg(blob) {
+  const b = new Uint8Array(await blob.arrayBuffer()); if (b[0] !== 0xff || b[1] !== 0xd8) return blob; const keep = [b.subarray(0, 2)]; let i = 2;
+  while (i + 4 <= b.length && b[i] === 0xff && b[i + 1] !== 0xda) { const n = 2 + (b[i + 2] << 8 | b[i + 3]), t = b[i + 1]; if (!(t === 0xe1 || t === 0xed || t === 0xfe)) keep.push(b.subarray(i, i + n)); i += n; }
+  keep.push(b.subarray(i)); return new Blob(keep, { type: 'image/jpeg' });
+}
+
+function stopVideos(P) { if (P && P.sprites) P.sprites.forEach(s => { clearTimeout(s.vt); if (s.pano) s.pano.stop(); if (s.video) { s.video.pause(); } if (s.reel) reelStop(s.reel); }); }
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => t.style.opacity = 0, 2600); }
 function showProgress(text, f) { $('progress').style.display = 'block'; $('progressText').textContent = text; $('progressBar').style.width = Math.round((f || 0) * 100) + '%'; }
@@ -1520,7 +1589,7 @@ function tidyAnim(d) {
     for (const f of Object.keys(s.pics).sort()) {
       const p = s.pics[f], q = {}; if (!/^\d+:\d+$/.test(f) || !p || typeof p !== 'object') continue;
       if (str(p.effect)) q.effect = str(p.effect); if (num(p.delay, 0) > 0) q.delay = num(p.delay, 0);
-      if (p.video && typeof p.video === 'object') q.video = { name: str(p.video.name), sound: !!p.video.sound, loop: p.video.loop !== false, v: num(p.video.v, 0) };
+      if (p.video && typeof p.video === 'object') q.video = { name: str(p.video.name), sound: !!p.video.sound, loop: p.video.loop !== false, v: num(p.video.v, 0), ...(p.video.pano ? { pano: 1, yaw: num(p.video.yaw, 0), spin: p.video.spin !== false } : {}) };
       else if (p.slides && num(p.slides.count, 0) > 0) q.slides = { count: Math.min(500, num(p.slides.count, 0)), names: (Array.isArray(p.slides.names) ? p.slides.names : []).map(str), every: num(p.slides.every, 3), transition: p.slides.transition === 'fade' ? 'fade' : 'slide', links: (Array.isArray(p.slides.links) ? p.slides.links : []).map(x => num(x, null)), v: num(p.slides.v, 0) };
       if (Object.keys(q).length) pics[f] = q;
     }
@@ -1548,9 +1617,9 @@ function freshAnim() { if (!pdf || shared || editMode) return; settings = load()
 function takeBase(b) { if (b && b.at > ((animBase || {}).at || 0)) { keepBase(b); if (pdf && !editMode && !localStorage.getItem(storeKey + splitKey(split))) freshAnim(); } }
 // Where each clip belongs in the folder. Names say which PDF and page it is for.
 function mediaPath(ak, f, t, p) {
-  const m = AKEY.exec(ak), j = t ? +t.slice(2) : 0, ext = (/\.[a-z0-9]{1,5}$/i.exec((t ? ((p.slides || {}).names || [])[j] : (p.video || {}).name) || '') || [t ? '.jpg' : '.mp4'])[0].toLowerCase(), at = f.split(':');
+  const m = AKEY.exec(ak), j = t ? +t.slice(2) : 0, ext = (/\.[a-z0-9]{1,5}$/i.exec((t ? ((p.slides || {}).names || [])[j] : (p.video || {}).name) || '') || [t || (p.video || {}).pano ? '.jpg' : '.mp4'])[0].toLowerCase(), at = f.split(':');
   const dir = (m[1].replace(/\.pdf$/i, '').replace(/[<>:"\/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim() || 'PDF') + ' (' + m[2] + (m[3] ? ' split ' + m[3] : '') + ')';
-  return [dir, 'page ' + at[0] + ' picture ' + (+at[1] + 1) + (t ? ' slide ' + (j + 1) : ' video') + ext];
+  return [dir, 'page ' + at[0] + ' picture ' + (+at[1] + 1) + (t ? ' slide ' + (j + 1) : (p.video || {}).pano ? ' panorama' : ' video') + ext];
 }
 function mediaList(A) {
   const out = [];
@@ -1576,7 +1645,7 @@ async function syncMedia(A) {
     if (have.has(x.k) && (nb.mn[x.k] || !there)) {
       try { const b = await idbDo('readonly', s => s.get(x.k)), w = await (await mediaFile(x.path, true)).createWritable(); try { await w.write(b); await w.close(); } catch (e) { try { await w.abort(); } catch (y) {} throw e; } } catch (e) { bad = e; continue; }
     } else if (there) {
-      try { const b = await there.getFile(); await idbDo('readwrite', s => s.put(new Blob([b], { type: b.type || (/slide \d+\.\w+$/.test(x.path[1]) ? 'image/jpeg' : 'video/mp4') }), x.k)); got = true; } catch (e) { bad = e; continue; }
+      try { const b = await there.getFile(); await idbDo('readwrite', s => s.put(new Blob([b], { type: b.type || (/(slide \d+|panorama)\.\w+$/.test(x.path[1]) ? 'image/jpeg' : 'video/mp4') }), x.k)); got = true; } catch (e) { bad = e; continue; }
     } else continue;
     nb.m[id] = x.v; delete nb.mn[x.k]; keepNotes();
   }
@@ -1587,7 +1656,7 @@ async function syncMedia(A) {
     delete nb.m[id];
   }
   keepNotes(); if (got) freshAnim();
-  if (bad) { console.error(bad); toast('Some videos or slideshow pictures could not be copied to the LuxFolio folder'); }
+  if (bad) { console.error(bad); toast('Some videos, panoramas or slideshow pictures could not be copied to the LuxFolio folder'); }
 }
 const animText = A => { const t = Object.entries(A).filter(e => Object.keys(e[1].pics).length).map(([k]) => AKEY.exec(k)[1]); return t.length ? 'Animations set up\n-----------------\n' + [...new Set(t)].join('\n') + '\n\n' : ''; };
 const splitsFor = (docs, lib) => Object.fromEntries(Object.entries(splits).filter(([k]) => own(docs, k) || own(lib, k)).sort());
@@ -2245,7 +2314,13 @@ async function renderPage(bi, preview) {
       if (sl && s.surls && s.surls.length) { el.appendChild(buildReel(sp, s.canvas, s.surls, sl)); return sp; }
       el.appendChild(s.canvas);
       const vs = videoOf(P.n, s.m.idx);
-      if (vs && s.vurl) {
+      if (vs && s.vurl && vs.pano) {
+        sp.pano = buildPano(s.vurl, vs);
+        const b = document.createElement('button'); b.className = 'pbtn'; b.title = 'Fill the screen with this panorama'; b.setAttribute('aria-label', b.title); b.innerHTML = EXPAND;
+        for (const ev of ['mousedown', 'touchstart', 'pointerdown']) b.addEventListener(ev, e => e.stopPropagation());
+        b.addEventListener('click', e => { e.stopPropagation(); openPhoto(sp.n, q => q.n === sp.n && q.idx === sp.idx); });
+        sp.pano.el.appendChild(b); el.appendChild(sp.pano.el);
+      } else if (vs && s.vurl) {
         // the still picture stays underneath as the poster until the clip has a frame to show
         const v = document.createElement('video');
         v.src = s.vurl; v.muted = true; v.loop = vs.loop !== false; v.playsInline = true; v.preload = 'auto';
@@ -2319,7 +2394,7 @@ async function spreadPics(i) {
   const out = [];
   for (const p of [...L, ...Q]) {
     const k = key(p.n, p.idx), sl = settings.enabled !== false && slidesOf(p.n, p.idx), vid = settings.enabled !== false && videoOf(p.n, p.idx);
-    if (vid && !p.mate) { const u = await videoURL(k); if (u) { out.push({ ...p, video: u, sound: !!vid.sound, loop: vid.loop !== false }); continue; } }
+    if (vid && !p.mate) { const u = await videoURL(k); if (u && vid.pano) { out.push({ ...p, pano: u, cfg: vid }); continue; } if (u) { out.push({ ...p, video: u, sound: !!vid.sound, loop: vid.loop !== false }); continue; } }
     out.push({ ...p, s: 0 }); if (sl && !p.mate) (await slideImageURLs(k, sl.count)).forEach((u, j) => out.push({ ...p, s: j + 1, url: u }));
   }
   return out.map(q => ({ ...q, i: a }));
@@ -2350,14 +2425,15 @@ async function drawPhoto(p) {
   const b = await drawPart(p.mate, q, s), c = document.createElement('canvas'); c.width = a.width + b.width; c.height = a.height; const x = c.getContext('2d'); x.drawImage(b, a.width, 0, b.width, a.height); x.drawImage(a, 0, 0); return c;
 }
 async function showPhoto(it) {
-  const run = ++shRun, box = $('photoBox'); let el; show.it = it;
+  const run = ++shRun, box = $('photoBox'); let el, pano = null; show.it = it; if (show.pano) { show.pano.stop(); show.pano = null; }
   try {
-    if (it.video) { el = document.createElement('video'); el.src = it.video; el.controls = true; el.loop = it.loop; el.muted = !it.sound; el.playsInline = true; el.autoplay = true; }
+    if (it.pano) { pano = buildPano(it.pano, it.cfg, true); el = pano.el; }
+    else if (it.video) { el = document.createElement('video'); el.src = it.video; el.controls = true; el.loop = it.loop; el.muted = !it.sound; el.playsInline = true; el.autoplay = true; }
     else if (it.url) { el = new Image(); el.alt = ''; el.draggable = false; el.src = it.url; await el.decode().catch(() => {}); }
     else { el = await drawPhoto(it); el.setAttribute('role', 'img'); el.setAttribute('aria-label', 'Photo from page ' + it.n); }
   } catch (e) { console.error(e); }
   if (run !== shRun || !show) return; if (!el) { closePhoto(); toast('That photo could not be shown'); return; }
-  box.replaceChildren(el); $('photoSay').textContent = it.video ? '' : it.mate ? 'Pages ' + it.n + ' and ' + it.mate.n : 'Page ' + it.n; wakePhoto();
+  box.replaceChildren(el); if (pano) { show.pano = pano; pano.start(); } $('photoSay').textContent = it.video ? '' : it.mate ? 'Pages ' + it.n + ' and ' + it.mate.n : 'Page ' + it.n; wakePhoto();
 }
 const samePic = (a, b) => a.n === b.n && a.idx === b.idx && (a.s || 0) === (b.s || 0);
 async function openPhoto(n, test) {
@@ -2381,7 +2457,7 @@ async function stepPhoto(dir) {
 }
 async function sayEnds() { const here = show; if (!here || !here.list.length) return; const at = here.at, list = here.list; try { const [a, b] = [await findPhoto(-1), await findPhoto(1)]; if (show === here && here.at === at && here.list === list) { $('photoPrev').disabled = !a; $('photoNext').disabled = !b; } } catch (e) {} }
 function closePhoto() {
-  if (!show) return; const it = show.it, from = show.from; show = null; shRun++; $('photo').hidden = true; $('photoBox').replaceChildren(); document.body.classList.remove('showing'); clearTimeout(shIdle);
+  if (!show) return; const it = show.it, from = show.from; if (show.pano) show.pano.stop(); show = null; shRun++; $('photo').hidden = true; $('photoBox').replaceChildren(); document.body.classList.remove('showing'); clearTimeout(shIdle);
   if (shFull && document.fullscreenElement) document.exitFullscreen().catch(() => {}); shFull = false;
   if (it && flip) { if (!visibleIdx().includes(book.findIndex(P => P.n === it.n))) { flip.turnToPage(it.i); settle(); } else if (from != null) settle(); }
 }
@@ -2440,7 +2516,7 @@ function showFull(P, on) {
   P.full.style.visibility = on ? 'visible' : 'hidden';
   if (P.sharp) P.sharp.style.visibility = P.full.style.visibility;
   P.nolift.style.visibility = on ? 'hidden' : 'visible';
-  for (const s of P.sprites) if (!s.video && !s.reel) s.el.style.visibility = on ? 'hidden' : 'visible';
+  for (const s of P.sprites) if (!s.video && !s.reel && !s.pano) s.el.style.visibility = on ? 'hidden' : 'visible';
 }
 const effCache = new WeakMap();
 function isSoftEffect(img) {
@@ -2478,7 +2554,8 @@ function playPage(P, instant) {
     s.el.style.transition = instant ? 'none'
       : `transform ${d}s cubic-bezier(.16,.84,.3,1) ${delay}s, opacity ${d * 0.8}s ease ${delay}s`;
     s.el.style.transform = 'none'; s.el.style.opacity = 1;
-    if (!s.video && !s.reel) end = Math.max(end, delay + d);
+    if (!s.video && !s.reel && !s.pano) end = Math.max(end, delay + d);
+    if (s.pano) { clearTimeout(s.vt); s.vt = setTimeout(() => s.pano.start(), instant ? 0 : (delay + d) * 1000); }
     if (s.reel) { const R = s.reel; clearTimeout(s.vt); s.vt = setTimeout(() => reelStart(R), instant ? 0 : (delay + settings.duration) * 1000); }
     if (s.video) {
       const v = s.video;
@@ -2511,7 +2588,7 @@ function drawBoxes(P) {
     const b = document.createElement('div');
     b.className = 'ibox' + (animates(P.n, m.idx) ? '' : ' off') + (selected && selected.n === P.n && selected.idx === m.idx ? ' sel' : '');
     Object.assign(b.style, { left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' });
-    b.innerHTML = '<span>' + (slidesOf(P.n, m.idx) ? '🖼 ' : videoOf(P.n, m.idx) ? '🎬 ' : '') + (j + 1) + '</span>';
+    b.innerHTML = '<span>' + (slidesOf(P.n, m.idx) ? '🖼 ' : videoOf(P.n, m.idx) ? (videoOf(P.n, m.idx).pano ? '🧭 ' : '🎬 ') : '') + (j + 1) + '</span>';
     const stop = e => e.stopPropagation();
     ['mousedown', 'touchstart', 'pointerdown'].forEach(ev => b.addEventListener(ev, stop));
     b.addEventListener('click', e => { e.stopPropagation(); selected = { n: P.n, idx: m.idx, num: j + 1 }; syncPanel(); book.forEach(drawBoxes); });
@@ -2552,10 +2629,12 @@ function syncPanel() {
       }));
       }
     }
-    const v = p.video;
+    const v = p.video && !p.video.pano ? p.video : null, w = p.video && p.video.pano ? p.video : null;
     $('selVid').textContent = v ? v.name : 'None — the still picture is shown';
     $('vidDelBtn').hidden = !v; $('vidOpts').hidden = !v;
     $('vidAddBtn').textContent = v ? '🎬 Change video…' : '🎬 Replace with video…';
+    $('selPan').textContent = w ? w.name : 'None'; $('panDelBtn').hidden = !w; $('panOpts').hidden = !w; $('panAddBtn').textContent = w ? '🧭 Change panorama…' : '🧭 Replace with 360° panorama…';
+    if (w) { $('panYaw').value = +w.yaw || 0; $('panYawVal').textContent = (+w.yaw || 0) + '°'; $('panSpin').checked = w.spin !== false; }
     if (v) { $('vidSound').checked = !!v.sound; $('vidLoop').checked = v.loop !== false; }
   }
   sayEdit();
@@ -2639,7 +2718,7 @@ async function saveShareable() {
   const videos = {}; let vbytes = 0, lost = 0;
   for (const [k, p] of Object.entries(settings.pics)) {
     if (!p.video) continue;
-    try { const b = await mediaBytes(k, k, vidURLs.get(k)); if (!b) { lost++; continue; } vbytes += b.size; videos[k] = await blobToDataURL(b); } catch (e) { console.error(e); }
+    try { let b = await mediaBytes(k, k, vidURLs.get(k)); if (!b) { lost++; continue; } if (p.video.pano) b = await plainJpeg(b); vbytes += b.size; videos[k] = await blobToDataURL(b); } catch (e) { console.error(e); }
   }
   const slides = {};
   for (const [k, p] of Object.entries(settings.pics)) {
@@ -2647,10 +2726,10 @@ async function saveShareable() {
     try { const urls = await slideImageURLs(k, p.slides.count); slides[k] = [];
       for (let i = 0; i < p.slides.count; i++) { const b = await mediaBytes(k, k + '#s' + i, urls[i]); if (!b) { lost++; continue; } vbytes += b.size; slides[k].push(await blobToDataURL(b)); } } catch (e) { console.error(e); }
   }
-  if (Object.keys(videos).length || Object.keys(slides).length) toast('Adding videos and slideshow images, ' + (vbytes / 1048576).toFixed(1) + ' MB…');
+  if (Object.keys(videos).length || Object.keys(slides).length) toast('Adding videos, panoramas and slideshow images, ' + (vbytes / 1048576).toFixed(1) + ' MB…');
   // Only what a reader needs: no file names, no history, no searches, no reading position.
   const clean = JSON.parse(JSON.stringify(settings));
-  delete clean.at; for (const p of Object.values(clean.pics)) { if (p.video) { p.video.name = 'Video'; delete p.video.v; } if (p.slides) { delete p.slides.names; delete p.slides.v; } }
+  delete clean.at; for (const p of Object.values(clean.pics)) { if (p.video) { p.video.name = p.video.pano ? 'Panorama' : 'Video'; delete p.video.v; } if (p.slides) { delete p.slides.names; delete p.slides.v; } }
   if (lost && !confirm(lost + (lost === 1 ? ' video or slideshow picture' : ' videos or slideshow pictures') + ' could not be found, so the copy would be without ' + (lost === 1 ? 'it' : 'them') + '. Choosing your LuxFolio folder in Settings may bring ' + (lost === 1 ? 'it' : 'them') + ' back. Make the copy anyway?')) return;
   const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, cloth, backing, photo: photoOn, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, split, videos, slides, pdf: toB64(pdfBytes) };
   const tag = '<script id="embedded" type="application/json">' + JSON.stringify(data).replace(/</g, '\\u003c') + '<\/script>\n';
@@ -2710,7 +2789,7 @@ function uncover() {
   covered = false; for (const c of underneath()) c.inert = false;
   guideLayer.className = 'off'; guideLayer.inert = true; document.title = realTitle; window.focus();
   tellGuide({ lux: 'reset' });
-  for (const i of visibleIdx()) { const P = book[i]; if (P && P.played && (P.sprites || []).some(s => s.video || s.reel)) { resetPage(P); playPage(P, true); } }
+  for (const i of visibleIdx()) { const P = book[i]; if (P && P.played && (P.sprites || []).some(s => s.video || s.reel || s.pano)) { resetPage(P); playPage(P, true); } }
 }
 window.addEventListener('keydown', e => {
   const t = e.target, typing = t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && /^(text|search)$/.test(t.type)));
@@ -2794,12 +2873,12 @@ $('stage').addEventListener('click', e => {
 });
 $('photoPrev').onclick = e => { e.stopPropagation(); stepPhoto(-1); }; $('photoNext').onclick = e => { e.stopPropagation(); stepPhoto(1); }; $('photoX').onclick = e => { e.stopPropagation(); closePhoto(); };
 { let sx = null; const ph = $('photo'); ph.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) wakePhoto(); });
-  ph.addEventListener('pointerdown', e => { wakePhoto(); sx = e.target.closest('button, video') ? null : { x: e.clientX, y: e.clientY }; });
+  ph.addEventListener('pointerdown', e => { wakePhoto(); sx = e.target.closest('button, video, .pano') ? null : { x: e.clientX, y: e.clientY }; });
   ph.addEventListener('pointerup', e => { if (!sx) return; const dx = e.clientX - sx.x, dy = e.clientY - sx.y; sx = null; if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) stepPhoto(dx < 0 ? 1 : -1); else if (Math.hypot(dx, dy) < 8) setTimeout(closePhoto); });
-  ph.addEventListener('wheel', e => { e.preventDefault(); const now = Date.now(); if (now - wheelT < 350 || Math.abs(e.deltaY) < 8) return; wheelT = now; stepPhoto(e.deltaY > 0 ? 1 : -1); }, { passive: false }); }
+  ph.addEventListener('wheel', e => { e.preventDefault(); if (show && show.pano) { show.pano.zoom(Math.exp(Math.max(-150, Math.min(150, e.deltaY * (e.deltaMode === 1 ? 33 : 1))) * .0012)); wakePhoto(); return; } const now = Date.now(); if (now - wheelT < 350 || Math.abs(e.deltaY) < 8) return; wheelT = now; stepPhoto(e.deltaY > 0 ? 1 : -1); }, { passive: false }); }
 document.addEventListener('fullscreenchange', () => { if (show && shFull && !document.fullscreenElement) { shFull = false; closePhoto(); } });
 $('stage').addEventListener('mousemove', e => {
-  $('stage').classList.toggle('onphoto', !e.buttons && !!e.target.closest('.page') && !e.target.closest('button, .plink') && !!photoAt(e.clientX, e.clientY));
+  $('stage').classList.toggle('onphoto', !e.buttons && !!e.target.closest('.page') && !e.target.closest('button, .plink, .pano') && !!photoAt(e.clientX, e.clientY));
   const r = $('stage').getBoundingClientRect();
   document.body.style.setProperty('--gx', (80 - (e.clientX - r.left) / r.width * 60) + '%');
 });
@@ -2886,7 +2965,7 @@ $('zoomRange').addEventListener('keydown', e => { if (/^(Arrow|Page|Home|End)/.t
 $('zoomRange').addEventListener('pointerup', e => e.target.blur());
 // While zoomed in, dragging moves the page about. The page-turn library must not see those
 // mouse movements, or it would try to turn the page as well.
-const onControls = t => t.closest && t.closest('#zoomBar, .navArrow, #drop');
+const onControls = t => t.closest && t.closest('#zoomBar, .navArrow, #drop, .pano');
 for (const ev of ['mousedown', 'touchstart']) $('stage').addEventListener(ev, e => { if (zooming && zoom > 1 && !onControls(e.target)) e.stopPropagation(); }, { capture: true, passive: true });
 for (const ev of ['mousemove', 'touchmove']) window.addEventListener(ev, e => { if (zooming && zoom > 1) e.stopPropagation(); }, { capture: true, passive: true });
 let pan = null, panned = false;
@@ -2960,7 +3039,21 @@ $('videoInput').onchange = async e => {
   const oldS = (settings.pics[k] || {}).slides; if (oldS) await deleteSlides(k, oldS.count);
   updateVideo(p => { delete p.slides; p.video = { name: f.name, sound: false, loop: true, v: Date.now() }; });
 };
-$('vidDelBtn').onclick = async () => {
+$('panAddBtn').onclick = () => $('panoInput').click();
+$('panoInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; const k = selKey(); if (!f || !k) return;
+  const u = URL.createObjectURL(f), im = new Image(); im.src = u;
+  try { await im.decode(); } catch (x) { URL.revokeObjectURL(u); toast('That picture could not be opened. Please choose a JPG, PNG or WebP.'); return; }
+  if (Math.abs(im.naturalWidth / im.naturalHeight - 2) > .02) { URL.revokeObjectURL(u); toast('That isn’t a full 360° panorama. It needs to be exactly twice as wide as it is high.'); return; }
+  const blob = new Blob([f], { type: f.type || 'image/jpeg' }); if (vidURLs.has(k)) URL.revokeObjectURL(vidURLs.get(k)); vidURLs.set(k, u);
+  try { await setMedia(vkey(k), blob); } catch (err) { toast('Panorama added for this session only (the browser would not store it)'); }
+  const oldS = (settings.pics[k] || {}).slides; if (oldS) await deleteSlides(k, oldS.count);
+  updateVideo(p => { delete p.slides; p.video = { name: f.name, sound: false, loop: true, v: Date.now(), pano: 1, yaw: 0, spin: true }; });
+};
+$('panYaw').oninput = e => { $('panYawVal').textContent = e.target.value + '°'; };
+$('panYaw').onchange = e => updateVideo(p => { if (p.video) p.video = Object.assign({}, p.video, { yaw: +e.target.value || 0 }); });
+$('panSpin').onchange = e => updateVideo(p => { if (p.video) p.video = Object.assign({}, p.video, { spin: e.target.checked }); });
+$('vidDelBtn').onclick = $('panDelBtn').onclick = async () => {
   const k = selKey(); if (!k) return;
   if (vidURLs.has(k)) { URL.revokeObjectURL(vidURLs.get(k)); vidURLs.delete(k); }
   try { await setMedia(vkey(k), null); } catch (e) {}
@@ -2972,7 +3065,7 @@ $('resetSetBtn').onclick = async () => { if (!confirmReset()) return;
   for (const [k, p] of Object.entries(settings.pics)) if (p.slides) await deleteSlides(k, p.slides.count);
   for (const [k, p] of Object.entries(settings.pics)) if (p.video) { await setMedia(vkey(k), null).catch(() => {}); if (vidURLs.has(k)) { URL.revokeObjectURL(vidURLs.get(k)); vidURLs.delete(k); } }
   settings = defaults(); if (!docPriv && storeKey) { localStorage.removeItem(storeKey + splitKey(split)); listsChanged(1500); } $('animOn').checked = true; selected = null; syncPanel(); rerender(null, true); book.forEach(drawBoxes); };
-function confirmReset() { return window.confirm('Reset every picture to the default animation? Any videos and slideshows you added will be removed.'); }
+function confirmReset() { return window.confirm('Reset every picture to the default animation? Any videos, panoramas and slideshows you added will be removed.'); }
 
 $('pageInput').addEventListener('keydown', e => {
   if (e.key !== 'Enter' || !flip) return;
