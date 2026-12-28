@@ -1,12 +1,16 @@
 # Third-party software
 
-LuxFolio Viewer includes these two libraries, unmodified. Both are built into `dist/LuxFolio Viewer.html` and into every shareable copy it saves.
+LuxFolio Viewer includes these libraries, unmodified apart from PDF.js being turned from a module into an ordinary script when it is built. All of them are built into `dist/LuxFolio Viewer.html` and into every shareable copy it saves.
 
-## PDF.js 3.11.174 (legacy build)
+## PDF.js 6.5.438 (legacy build)
 
 Reads and draws the PDF. Copyright Mozilla Foundation. <https://github.com/mozilla/pdf.js>
 
 Licensed under the Apache License 2.0. The full text is in `vendor/LICENSE-pdfjs.txt`.
+
+## Picture decoders from PDF.js 6.5.438
+
+`vendor/wasm/openjpeg.wasm` (JPEG 2000 pictures) is built from OpenJPEG, under the 2-clause BSD licence, and `vendor/wasm/jbig2.wasm` (JBIG2 pictures, common in scans) from PDFium's JBIG2 decoder, under a BSD-style licence. Mozilla's own parts are under the Apache License 2.0 and the BSD licence. The full texts are in `vendor/wasm/`.
 
 ## StPageFlip (page-flip) 2.0.7
 

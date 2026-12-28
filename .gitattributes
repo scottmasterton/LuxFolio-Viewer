@@ -1,6 +1,7 @@
 * text=auto eol=lf
 *.bat text eol=crlf
-vendor/* -text linguist-vendored
+vendor/** -text linguist-vendored
 dist/* -text linguist-generated
 *.png binary
 *.pdf binary
+*.wasm binary

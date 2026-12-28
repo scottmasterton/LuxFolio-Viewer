@@ -76,11 +76,11 @@ Edit the files in `src`, then run `python build.py`, or double-click `build.bat`
 | `src/style.css` | Colours and layout |
 | `src/app.js` | How it all works |
 | `src/guide.html`, `src/guide.pdf` | The built-in guide. After changing the HTML, print it to `guide.pdf` from Chrome or Edge with background graphics on |
-| `vendor/` | PDF.js and StPageFlip, unmodified |
+| `vendor/` | PDF.js, its picture decoders and StPageFlip, unmodified. The build turns PDF.js into ordinary scripts, since a page opened from disk cannot start module workers |
 | `dist/` | The finished viewer. Don't edit this by hand |
 | `VERSION` | The number shown at the bottom of Settings |
 
-PDF.js 3.11.174 is affected by CVE-2024-4367. The viewer uses the published workaround, `isEvalSupported: false`, so **keep that setting** in `src/app.js` unless PDF.js is upgraded to 4.2.67 or later.
+LuxFolio uses PDF.js 6.5.438. Keep `disableWorkerRendering: true` in `src/app.js`: LuxFolio finds the pictures on a page by watching it being drawn, which only works when pages are drawn on the page itself.
 
 ## Licence
 

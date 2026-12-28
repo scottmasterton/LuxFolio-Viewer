@@ -4,7 +4,7 @@
 // Snapshot of this file, taken before anything changes, so a shareable copy can be written later.
 // Anything a browser extension has slipped into the page is left out.
 const SOURCE = (() => {
-  const d = document.documentElement.cloneNode(true), ours = /^(main|panel|photo|menu|clearDlg|note|toast|pdfworker|embedded)$/;
+  const d = document.documentElement.cloneNode(true), ours = /^(main|panel|photo|menu|clearDlg|note|toast|pdfworker|pdfwasm|embedded)$/;
   for (const a of [...d.attributes]) if (a.name !== 'lang') d.removeAttribute(a.name);
   for (const c of [...d.children]) if (!/^(HEAD|BODY)$/.test(c.tagName)) c.remove();
   const body = d.querySelector('body'); for (const a of [...body.attributes]) body.removeAttribute(a.name);
@@ -15,8 +15,14 @@ const SOURCE = (() => {
 })();
 const $ = id => document.getElementById(id);
 pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([$('pdfworker').textContent], { type: 'text/javascript' }));
+const newWorker = () => new Worker(pdfjsLib.GlobalWorkerOptions.workerSrc);
+// Decoders for JPEG 2000 and JBIG2 pictures travel inside this file, since nothing may be fetched from disk.
+const WASM = (() => { try { return JSON.parse($('pdfwasm').textContent); } catch (e) { return {}; } })();
+class InsideData { constructor() {} async fetch({ kind, filename }) { const b = kind === 'wasmUrl' && Object.prototype.hasOwnProperty.call(WASM, filename) && WASM[filename]; if (!b) throw new Error('Not built in: ' + filename); return fromB64(b); } }
+// Every PDF is drawn here, on this page's own canvases, so that LuxFolio can find the pictures on it.
+const PDFOPT = { isEvalSupported: false, disableWorkerRendering: true, useWorkerFetch: false, BinaryDataFactory: InsideData, wasmUrl: 'inside/', enableScripting: false };
 let pdfWorker = null;
-try { pdfWorker = new pdfjsLib.PDFWorker({ port: new Worker(pdfjsLib.GlobalWorkerOptions.workerSrc) }); } catch (e) { pdfWorker = null; }
+try { pdfWorker = new pdfjsLib.PDFWorker({ port: newWorker() }); } catch (e) { pdfWorker = null; }
 
 const EFFECTS = { auto: 'Slide in from nearest edge', left: 'Slide in from left', right: 'Slide in from right',
   top: 'Slide in from top', bottom: 'Slide in from bottom', fade: 'Fade in', zoom: 'Zoom in', none: "Don't animate" };
@@ -403,7 +409,7 @@ let openGen = 0;
 async function openBytes(bytes, name, sKey, given, ready) {
   const gen = ++openGen; showProgress('Opening ' + (name || 'PDF') + '…', 0.1);
   let doc;   // the PDF on screen is only let go once this one has opened
-  try { doc = await pdfjsLib.getDocument(Object.assign({ data: bytes.slice(), isEvalSupported: false }, pdfWorker ? { worker: pdfWorker } : {})).promise; }
+  try { doc = await pdfjsLib.getDocument(Object.assign({ data: bytes.slice() }, PDFOPT, pdfWorker ? { worker: pdfWorker } : {})).promise; }
   catch (e) { console.error(e); if (gen === openGen) { hideProgress(); toast(e && e.name === 'PasswordException' ? 'That PDF is locked with a password, which LuxFolio cannot open' : 'Could not open that PDF'); } return; }
   if (gen !== openGen) { try { doc.destroy(); } catch (e) {} return; }   // another was opened meanwhile
   if (ready) ready();
@@ -466,7 +472,7 @@ function halfPage(page, right) {
   const box = up ? [x0, hi ? my : y0, x1, hi ? y1 : my] : [hi ? mx : x0, y0, hi ? x1 : mx, y1], lo = up ? box[1] : box[0], top = up ? box[3] : box[2];
   const own = {
     half: right ? 'r' : 'l',
-    getViewport: (o = {}) => { const q = page.getViewport(o); return new q.constructor({ viewBox: box, scale: o.scale, rotation: q.rotation, offsetX: o.offsetX || 0, offsetY: o.offsetY || 0, dontFlip: o.dontFlip || false }); },
+    getViewport: (o = {}) => { const q = page.getViewport(o); return new q.constructor({ viewBox: box, userUnit: q.userUnit || 1, scale: o.scale, rotation: q.rotation, offsetX: o.offsetX || 0, offsetY: o.offsetY || 0, dontFlip: o.dontFlip || false }); },
     getTextContent: async o => {   // a line belongs to the half its middle is in
       const tc = await page.getTextContent(o);
       return { ...tc, items: tc.items.filter(it => { if (!it.transform) return false; const t = it.transform, l = Math.hypot(t[0], t[1]) || 1, at = up ? t[5] + t[1] / l * it.width / 2 : t[4] + t[0] / l * it.width / 2; return at >= lo && at < top; }) };
@@ -1277,10 +1283,10 @@ async function starLib(x, name) {
 // Read only the parts of the file needed for page one, so big magazines do not have to be loaded whole.
 let covWorker = null;
 async function coverOf(file, w, h, quality) {
-  if (!covWorker) covWorker = new pdfjsLib.PDFWorker({ port: new Worker(pdfjsLib.GlobalWorkerOptions.workerSrc) });
+  if (!covWorker) covWorker = new pdfjsLib.PDFWorker({ port: newWorker() });
   const CH = 262144, first = new Uint8Array(await file.slice(0, CH).arrayBuffer()), tr = new pdfjsLib.PDFDataRangeTransport(file.size, first);
   tr.requestDataRange = (a, b) => { file.slice(a, b).arrayBuffer().then(x => tr.onDataRange(a, new Uint8Array(x)), () => task.destroy()); };
-  const task = pdfjsLib.getDocument({ range: tr, length: file.size, rangeChunkSize: CH, disableAutoFetch: true, disableStream: true, isEvalSupported: false, worker: covWorker, verbosity: 0 }); let t = 0;
+  const task = pdfjsLib.getDocument({ ...PDFOPT, range: tr, length: file.size, rangeChunkSize: CH, disableAutoFetch: true, disableStream: true, worker: covWorker, verbosity: 0 }); let t = 0;
   try {
     return await Promise.race([new Promise((_, no) => { t = setTimeout(() => no(new Error('took too long')), 45000); }), (async () => {
       const doc = await task.promise, page = await doc.getPage(1), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(w / v1.width, h / v1.height) }), c = document.createElement('canvas');
@@ -1334,7 +1340,7 @@ const stopReading = () => { if (reading % 2) reading++; };   // odd while readin
 async function readText(file, worker) {
   const CH = 262144, tr = new pdfjsLib.PDFDataRangeTransport(file.size, new Uint8Array(await file.slice(0, CH).arrayBuffer()));
   tr.requestDataRange = (a, b) => { file.slice(a, b).arrayBuffer().then(x => tr.onDataRange(a, new Uint8Array(x)), () => task.destroy()); };
-  const task = pdfjsLib.getDocument({ range: tr, length: file.size, rangeChunkSize: CH, disableAutoFetch: true, disableStream: true, isEvalSupported: false, worker, verbosity: 0 });
+  const task = pdfjsLib.getDocument({ ...PDFOPT, range: tr, length: file.size, rangeChunkSize: CH, disableAutoFetch: true, disableStream: true, worker, verbosity: 0 });
   const soon = p => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('took too long')), 40000); })]).finally(() => clearTimeout(t)); };
   try {
     const doc = await soon(task.promise), pages = [], sz = []; let chars = 0;
@@ -1357,7 +1363,7 @@ async function readAll() {
     let worker = null, used = 0;
     while (todo.length && live()) {
       const x = todo.shift(); readTried.add(x.key);
-      if (!worker || used++ > 40) { if (worker) { worker.destroy(); worker.port0.terminate(); } const w = new Worker(pdfjsLib.GlobalWorkerOptions.workerSrc); worker = new pdfjsLib.PDFWorker({ port: w }); worker.port0 = w; used = 0; }
+      if (!worker || used++ > 40) { if (worker) { worker.destroy(); worker.port0.terminate(); } const w = newWorker(); worker = new pdfjsLib.PDFWorker({ port: w }); worker.port0 = w; used = 0; }
       let rec = null, asIs = null;
       try { const r = await readText(await x.handle.getFile(), worker), all = r.pages.join(FF); rec = { n: r.pages.length, sz: r.sz, words: r.words }; if (r.words) { rec.f = await squeeze(foldAll(all)); asIs = await squeeze(all); } }
       catch (e) { if (e && e.name === 'PasswordException') rec = { n: 0, sz: [], locked: true }; else if (e && e.name === 'InvalidPDFException') rec = { n: 0, sz: [], bad: true }; else if (e && e.message === 'took too long') used = Infinity; }
@@ -2340,7 +2346,7 @@ async function renderPage(bi, preview) {
     try {
       for (const a of await page.getAnnotations({ intent: 'display' })) {
         if (a.subtype !== 'Link' || !a.rect) continue;
-        const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect);
+        const [x1, y1, x2, y2] = [...vp.convertToViewportPoint(a.rect[0], a.rect[1]), ...vp.convertToViewportPoint(a.rect[2], a.rect[3])];
         const lx = T.inv(Math.min(x1, x2)), rx2 = T.inv(Math.max(x1, x2));
         const web = safeUrl(a.url || a.unsafeUrl), target = web ? { url: web } : a.dest != null && !a.url && !a.unsafeUrl ? { dest: a.dest } : null;
         if (target) links.push({ x: lx / W, y: Math.min(y1, y2) / H, w: (rx2 - lx) / W, h: Math.abs(y2 - y1) / H, target });

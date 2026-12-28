@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.18.0 – 28 December 2026
+
+- PDF.js, which reads and draws the PDFs, goes from version 3.11 (2023) to 6.5 (November 2026): three years of fixes to how PDFs are read and drawn
+- See-through fades, such as a picture fading into a colour, are drawn correctly; some came out pink before
+- JPEG 2000 and JBIG2 pictures, common in scanned documents, are drawn by decoders built into the file
+- The pictures LuxFolio finds on each page are the same as before, so animations, videos, slideshows and panoramas you have set up stay where they were
+- The viewer file is about 0.8 MB larger
+
 ## 1.17.1 – 28 December 2026
 
 Fixes, from a review of the code:
