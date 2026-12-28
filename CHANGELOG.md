@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.19.0 – 28 December 2026
+
+- Star ratings, one to five, like Lightroom. Rate a PDF from the stars beside its name while reading, or under its cover in the Library and Recent. Keys 1 to 5 rate it and 0 clears it
+- The Library can show only PDFs with a chosen rating, in All PDFs or any folder: that many stars or more, exactly, or fewer, or only unrated ones. Its count reads, for example, "9 of 13 PDFs"
+- The Library can be sorted by rating
+- Favourites are now a red heart, so they are not confused with ratings
+- During private reading the stars show and can be changed, but nothing is kept
+- Ratings are kept in LuxFolio notes.txt with your other lists, so they follow you to another computer, and Settings > Clear saved details can remove them all. Shareable copies carry no ratings
+
 ## 1.18.0 – 28 December 2026
 
 - PDF.js, which reads and draws the PDFs, goes from version 3.11 (2023) to 6.5 (November 2026): three years of fixes to how PDFs are read and drawn

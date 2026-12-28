@@ -197,6 +197,33 @@ function safeUrl(u) { try { const x = new URL(String(u || '')); return ['http:',
 // A copy of a picture without where or when it was taken. A JPG keeps its own data and loses only the extras
 // (EXIF, XMP, IPTC, comments, and any further pictures after the end). Anything else, or a JPG that cannot be
 // read for certain, is drawn afresh, which keeps nothing but the picture. Null if neither works.
+const rateOf = k => !k ? 0 : k === storeKey && docPriv && privRate !== null ? privRate : rates[k] || 0;
+const sayStars = n => n + ' star' + (n === 1 ? '' : 's');
+function setRate(k, n) {
+  if (!k || shared) return; n = Math.max(0, Math.min(5, n | 0));
+  const hush = docPriv && k === storeKey;
+  if (hush) privRate = n; else { if (n) rates[k] = n; else delete rates[k]; keepRates(); if (nb.i) { listsChanged(); syncNotes(false); } }
+  paintRates(k); toast((n ? '★'.repeat(n) + '  Rated ' + sayStars(n) : 'Rating cleared') + (hush ? ', just for now: private reading keeps nothing' : ''));
+}
+// A row of five stars that rates the PDF with key k() when clicked. Pointing along it lights the stars up to the one pointed at.
+function starRow(row, k, title) {
+  row.innerHTML = ''; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Rating' + (title ? ': ' + title : ''));
+  for (let i = 1; i <= 5; i++) {
+    const b = document.createElement('button'); b.className = 'rs'; b.innerHTML = RSTAR; b.dataset.n = i; b.title = 'Rate ' + sayStars(i) + ' (' + i + ')';
+    b.setAttribute('aria-label', 'Rate ' + sayStars(i)); b.onclick = e => { e.stopPropagation(); const key = k(); setRate(key, rateOf(key) === i ? 0 : i); b.blur(); };
+    b.onmouseenter = () => { for (const c of row.children) c.classList.toggle('hov', +c.dataset.n <= i); };
+    row.append(b);
+  }
+  row.onmouseleave = () => { for (const c of row.children) c.classList.remove('hov'); };
+  paintRow(row, rateOf(k()));
+}
+function paintRow(row, n) { row.classList.toggle('rated', n > 0); for (const c of row.children) { const on = +c.dataset.n <= n; c.classList.toggle('on', on); c.setAttribute('aria-pressed', +c.dataset.n === n); } }
+function paintRatesAll() { for (const r of document.querySelectorAll('.rcard .rate')) paintRow(r, rateOf(r.parentNode.dataset.key)); if (storeKey) paintRow($('rateBar'), rateOf(storeKey)); if (rateOn() || $('libSort').value === 'rate') drawLibSoon(); }
+function paintRates(k) {
+  for (const r of document.querySelectorAll('.rcard .rate')) if (r.parentNode.dataset.key === k) paintRow(r, rateOf(k));
+  if (k === storeKey) paintRow($('rateBar'), rateOf(k));
+}
+function cardRate(card, key, title) { card.dataset.key = key; const r = document.createElement('div'); r.className = 'rate'; starRow(r, () => key, title); card.append(r); }
 async function plainJpeg(blob) {
   const b = new Uint8Array(await blob.arrayBuffer());
   const redraw = async () => {
@@ -407,7 +434,7 @@ async function chooseSplit(sKey, given) {
 }
 let openGen = 0;
 async function openBytes(bytes, name, sKey, given, ready) {
-  const gen = ++openGen; showProgress('Opening ' + (name || 'PDF') + '…', 0.1);
+  const gen = ++openGen; privRate = null; showProgress('Opening ' + (name || 'PDF') + '…', 0.1);
   let doc;   // the PDF on screen is only let go once this one has opened
   try { doc = await pdfjsLib.getDocument(Object.assign({ data: bytes.slice() }, PDFOPT, pdfWorker ? { worker: pdfWorker } : {})).promise; }
   catch (e) { console.error(e); if (gen === openGen) { hideProgress(); toast(e && e.name === 'PasswordException' ? 'That PDF is locked with a password, which LuxFolio cannot open' : 'Could not open that PDF'); } return; }
@@ -447,6 +474,16 @@ const tidySplits = d => { const out = {}; for (const [k, q] of Object.entries(d 
 let splits = (() => { try { return shared ? {} : tidySplits(JSON.parse(localStorage.getItem(SPL))); } catch (e) { return {}; } })();   // how each PDF's pages are numbered, so bookmarks and places keep their meaning
 function writeSplits() { try { if (Object.keys(splits).length) localStorage.setItem(SPL, JSON.stringify(splits)); else localStorage.removeItem(SPL); } catch (e) {} }
 const hasNotes = k => !!allNotes()[k];
+// Star ratings, 1 to 5, for each PDF. Kept here and in the LuxFolio file, like favourites. In private reading a
+// change is shown but not kept.
+const RATES = 'fbanim:rates';
+const sortObj = o => Object.fromEntries(Object.entries(o).sort((a, b) => a[0] < b[0] ? -1 : 1));
+function tidyRates(r) { const o = {}; if (r && typeof r === 'object' && !Array.isArray(r)) for (const [k, v] of Object.entries(r)) if (k.length < 1200 && k.startsWith('fbanim:') && Number.isInteger(v) && v >= 1 && v <= 5) o[k] = v; return sortObj(o); }
+let rates = (() => { try { return shared ? {} : tidyRates(JSON.parse(localStorage.getItem(RATES))); } catch (e) { return {}; } })(), privRate = null;
+function keepRates() { rates = sortObj(rates); try { Object.keys(rates).length ? localStorage.setItem(RATES, JSON.stringify(rates)) : localStorage.removeItem(RATES); } catch (e) {} }
+function mergeRates(L, F, B) {   // what changed here since the file was last read wins; otherwise the file's
+  const o = {}; for (const k of new Set([...Object.keys(L), ...Object.keys(F), ...Object.keys(B)])) { const l = L[k] || 0, v = l === (B[k] || 0) ? F[k] || 0 : l; if (v) o[k] = v; } return sortObj(o);
+}
 function keepSplit() {
   const k = storeKey, was = splits[k], l = lookNow(); if (shared || docPriv || !k || (was && was.m === split && JSON.stringify(was.l) === JSON.stringify(l))) return;
   if ((!remember || histPaused) && !favKeys.has(k) && !hasNotes(k)) return;
@@ -797,7 +834,7 @@ function drawHits(P, bi) {
 
 // ---------- history: recent magazines and the page reached, and favourites ----------
 // Kept in this browser and, if you choose, in the LuxFolio file. Never recorded by a shareable copy, and never written into one.
-const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'hidden', 'folders', 'shut', 'inside', 'libIn', 'animDef', 'cloth', 'backing', 'recN', 'recFill', 'photo'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'rateF', 'hidden', 'folders', 'shut', 'inside', 'libIn', 'animDef', 'cloth', 'backing', 'recN', 'recFill', 'photo'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
 const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
 let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
@@ -843,12 +880,14 @@ async function addRecent(k, name, handle) {
   } catch (e) { console.error(e); }
   showRecents(); listsChanged(); syncNotes(false);
 }
-const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.1 6.3 20.3l1.2-6.4L2.8 9.5l6.4-.8z"/></svg>';
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3s-7.6-4.6-9.3-9.4C1.5 7.6 3.8 4.4 7.1 4.4c2 0 3.7 1.1 4.9 2.8 1.2-1.7 2.9-2.8 4.9-2.8 3.3 0 5.6 3.2 4.4 6.5-1.7 4.8-9.3 9.4-9.3 9.4z"/></svg>';   // favourites are a heart; stars are for ratings
+const RSTAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.1 6.3 20.3l1.2-6.4L2.8 9.5l6.4-.8z"/></svg>';
 function paintStar(b, on, title) {
   b.classList.toggle('faved', on); b.setAttribute('aria-pressed', on);
   b.title = on ? 'Remove from favourites' : 'Add to favourites'; b.setAttribute('aria-label', b.title + (title ? ': ' + title : ''));
 }
 function markFav() {
+  if (!$('rateBar').children.length) starRow($('rateBar'), () => storeKey); paintRow($('rateBar'), rateOf(storeKey));
   const on = !!storeKey && favKeys.has(storeKey); paintStar($('favBtn'), on); $('favBtn').title += ' (V)'; $('favBtn').classList.toggle('on', on);
   $('tabFav').lastElementChild.textContent = 'Favourites' + (favKeys.size ? ' (' + favKeys.size + ')' : '');
 }
@@ -898,10 +937,10 @@ async function showRecents() {
   const inLib = listTab === 'lib' && !$('recents').hidden, inFav = listTab === 'fav', list = inFav ? favs : all;
   $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('hd', !$('recents').hidden); $('drop').classList.toggle('lib', inLib); $('libPane').hidden = !inLib; $('findWrap').hidden = !dirIds().length; sayReading(); libTab(); sizeSlider(inLib); saySplit();
   for (const [id, on] of [['tabRecent', !inFav && !inLib], ['tabFav', inFav], ['tabLib', inLib]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
-  box.innerHTML = ''; if (inLib) { for (const c of $('libGrid').querySelectorAll('.rcard')) paintStar(c.querySelector('.star'), favKeys.has(c.dataset.key), c.title); return; }
+  box.innerHTML = ''; if (inLib) { for (const c of $('libGrid').querySelectorAll('.rcard')) { paintStar(c.querySelector('.star'), favKeys.has(c.dataset.key), c.title); const r = c.querySelector('.rate'); if (r) paintRow(r, rateOf(c.dataset.key)); } return; }
   if (!list.length) {
     const d = document.createElement('div'); d.className = 'empty';
-    d.textContent = inFav ? 'No favourites yet. Click the star on a cover, or the star in the toolbar while you are reading.' : 'No recent magazines.';
+    d.textContent = inFav ? 'No favourites yet. Click the heart on a cover, or the heart in the toolbar while you are reading.' : 'No recent magazines.';
     box.appendChild(d); return;
   }
   for (const rec of list) {
@@ -919,7 +958,7 @@ async function showRecents() {
       try { await setFav(rec, on); } catch (e) { console.error(e); toast('Could not change your favourites'); showRecents(); return; }
       paintStar(st, on, rec.title); card.classList.toggle('gone', inFav && !on);
     };
-    card.append(go, st);
+    card.append(go, st); cardRate(card, rec.key, rec.title);
     if (!inFav) {
       const rm = document.createElement('button'); rm.className = 'rm';
       rm.textContent = '×'; rm.title = 'Remove from history'; rm.setAttribute('aria-label', 'Remove ' + rec.title + ' from history');
@@ -1226,9 +1265,11 @@ function drawLib() {
     tree.append(r);
   }
   foldTree(); tree.scrollTop = top;
-  const deep = inside && !!libQ, q = libQ.toLowerCase(), list = deep ? [] : (q || !libDir ? once : lib.items).filter(x => q ? niceName(x.name).toLowerCase().includes(q) : !libDir || inDir(upOf(x.path), libDir));
-  const when = x => Math.max(x.mod, lib.seen[x.key] || 0); list.sort($('libSort').value === 'az' ? (a, b) => byName(a.name, b.name) : (a, b) => when(b) - when(a) || byName(a.name, b.name));
-  $('libName').textContent = q ? 'Matches for “' + libQ + '”' : libDir ? say1(libDir) : 'All PDFs'; $('libHead').hidden = !n; if (!deep) countLib(list, q); $('libSortL').hidden = deep; sayReading();
+  const deep = inside && !!libQ, q = libQ.toLowerCase(); let list = deep ? [] : (q || !libDir ? once : lib.items).filter(x => q ? niceName(x.name).toLowerCase().includes(q) : !libDir || inDir(upOf(x.path), libDir));
+  const when = x => Math.max(x.mod, lib.seen[x.key] || 0), sortBy = $('libSort').value, byDate = (a, b) => when(b) - when(a) || byName(a.name, b.name);
+  list.sort(sortBy === 'az' ? (a, b) => byName(a.name, b.name) : sortBy === 'rate' ? (a, b) => (rates[b.key] || 0) - (rates[a.key] || 0) || byDate(a, b) : byDate);
+  libOf = 0; if (rateOn()) { const all = list.length; list = list.filter(x => rateFits(rates[x.key] || 0)); libOf = all; } sayRateF();
+  $('libName').textContent = q ? 'Matches for “' + libQ + '”' : libDir ? say1(libDir) : 'All PDFs'; $('libHead').hidden = !n; if (!deep) countLib(list, q); $('libSortL').hidden = $('rateF').hidden = deep; sayReading();
   const grid = $('libGrid'); if (libSee) libSee.disconnect(); grid.innerHTML = ''; grid.classList.toggle('inside', deep);
   const says = [], tell = (text, ...btns) => says.push([text, btns]), lost = lostDirs(), again = lost.map(i => ['Choose “' + dirName(i) + '”…', () => useFolder(i)]);
   if (!ids.length && !lost.length) tell('Choose the main folder you keep your PDFs in, and everything in it will appear here, sorted into your own folders. You can add more folders in Settings.', ['Choose your PDF folder…', () => useFolder()]);
@@ -1237,7 +1278,7 @@ function drawLib() {
   if (libGone.length) tell(quoted(libGone) + ' can’t be reached just now. Check that the drive is connected, or that its cloud app is running.');
   if (libSay === 'look') tell('Looking in ' + quoted(ids) + '…');
   else if (ids.length && !n && !libAsk.length && !libGone.length) tell('There are no PDFs in ' + quoted(ids) + ' yet. Save one there, or in a folder inside it, and it will appear here.');
-  else if (n && !list.length && !deep) tell(q ? 'Nothing in your library has that in its name.' : 'There are no PDFs in this folder yet.');
+  else if (n && !list.length && !deep) tell(libOf ? (rateF.m === 'un' ? 'Every PDF here has a rating.' : 'No PDF here has that rating.') : q ? 'Nothing in your library has that in its name.' : 'There are no PDFs in this folder yet.', ...(libOf ? [['Show every rating', () => setRateF(0, 'ge')]] : []));
   for (const [text, btns] of says) {
     const d = document.createElement('div'); d.className = 'none' + (n && list.length ? ' bar' : ''); d.textContent = text; if (btns.length) d.append(document.createElement('br'));
     for (const [label, go] of btns) { const b = document.createElement('button'); b.className = 'primary'; b.textContent = label; b.onclick = go; d.append(b); } grid.append(d);
@@ -1246,12 +1287,39 @@ function drawLib() {
   for (const x of list) { const c = libCard(x, q); grid.append(c); libSee.observe(c); }
   if (deep && n) drawInside(); else insideRun++;
 }
+const drawLibSoon = () => { if (document.body.classList.contains('library') || !document.body.classList.contains('loaded')) setTimeout(() => { if (listTab === 'lib') drawLib(); }, 0); };
 let libSee = null; const FOLDER = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2.2 2.5h8.3A1.5 1.5 0 0 1 21 9v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/></svg>';
-let libShown = 0, libLeft = 0;
+let libShown = 0, libLeft = 0, libOf = 0;
+// Which ratings the Library shows: n stars or more, exactly, or fewer (m: ge, eq, le), or only those without (un). Off when n is 0.
+let rateF = (() => { const [n, m] = String(pref('rateF', '0:ge')).split(':'); return { n: Math.max(0, Math.min(5, +n | 0)), m: ['ge', 'eq', 'le', 'un'].includes(m) ? m : 'ge' }; })();
+const rateOn = () => rateF.n > 0 || rateF.m === 'un';
+const rateFits = r => rateF.m === 'un' ? !r : rateF.m === 'eq' ? r === rateF.n : rateF.m === 'le' ? r > 0 && r <= rateF.n : r >= rateF.n;
+function setRateF(n, m) { rateF = { n, m }; setPref('rateF', n + ':' + m); rateMenu(false); drawLib(); }
+function sayRateF() {
+  const box = $('rateStars'); if (!box.children.length) for (let i = 1; i <= 5; i++) {
+    const b = document.createElement('button'); b.className = 'rs'; b.innerHTML = RSTAR; b.dataset.n = i;
+    b.onclick = () => setRateF(rateF.n === i && rateF.m !== 'un' ? 0 : i, rateF.m === 'un' ? 'ge' : rateF.m);
+    b.onmouseenter = () => { for (const c of box.children) c.classList.toggle('hov', +c.dataset.n <= i); }; box.append(b);
+  }
+  box.onmouseleave = () => { for (const c of box.children) c.classList.remove('hov'); };
+  const n = rateF.m === 'un' ? 0 : rateF.n, word = { ge: 'or more', eq: 'exactly', le: 'or fewer' }[rateF.m];
+  for (const b of box.children) { const i = +b.dataset.n; b.classList.toggle('on', i <= n); b.setAttribute('aria-pressed', i === n);
+    b.title = rateF.n === i && rateF.m !== 'un' ? 'Show every rating' : 'Show ' + (rateF.m === 'eq' ? 'exactly ' + sayStars(i) : sayStars(i) + ' ' + (word || 'or more'));
+    b.setAttribute('aria-label', b.title); }
+  $('rateSym').textContent = { ge: '≥', eq: '=', le: '≤', un: 'Unrated' }[rateF.m]; $('rateClr').hidden = !rateOn(); $('rateF').classList.toggle('on', rateOn());
+  const k = rateF.n || 3, lab = { ge: sayStars(k) + ' or more', eq: 'Exactly ' + sayStars(k), le: sayStars(k) + ' or fewer' };
+  for (const b of $('rateMenu').querySelectorAll('button')) { const on = b.dataset.m === rateF.m; b.setAttribute('aria-checked', on); b.classList.toggle('on', on); if (lab[b.dataset.m]) b.textContent = lab[b.dataset.m]; }
+}
+function rateMenu(open) { $('rateMenu').hidden = !open; $('rateMode').setAttribute('aria-expanded', open); if (open) ($('rateMenu').querySelector('.on') || $('rateMenu').querySelector('button')).focus(); }
+$('rateMode').onclick = e => { e.stopPropagation(); rateMenu($('rateMenu').hidden); };
+for (const b of $('rateMenu').querySelectorAll('button')) b.onclick = e => { e.stopPropagation(); const m = b.dataset.m; setRateF(m === 'un' ? 0 : rateF.n || 3, m); $('rateMode').focus(); };
+$('rateMenu').onkeydown = e => { if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault(); const bs = [...$('rateMenu').querySelectorAll('button')], i = bs.indexOf(document.activeElement); bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); };
+document.addEventListener('click', e => { if (!$('rateMenu').hidden && !$('rateF').contains(e.target)) rateMenu(false); });
+$('rateClr').onclick = () => setRateF(0, rateF.m === 'un' ? 'ge' : rateF.m);
 function countLib(list, q) {
   if (inside && libQ) return;
   if (list) libShown = list.length; const s = n => n + (n === 1 ? ' PDF' : ' PDFs');
-  $('libCount').textContent = s(libShown) + (!libQ && libDir && lib.items.some(x => inDir(upOf(x.path), libDir) && upOf(x.path).length > libDir.length) ? ', including the folders inside' : '') + (libLeft > 3 ? ' · making covers, ' + libLeft + ' to go' : '');
+  $('libCount').textContent = (libOf ? libShown + ' of ' + s(libOf) : s(libShown)) + (!libQ && libDir && lib.items.some(x => inDir(upOf(x.path), libDir) && upOf(x.path).length > libDir.length) ? ', including the folders inside' : '') + (libLeft > 3 ? ' · making covers, ' + libLeft + ' to go' : '');
 }
 function libCard(x, q) {
   const card = document.createElement('div'), go = document.createElement('button'), st = document.createElement('button'), cov = document.createElement('span'), nm = document.createElement('span'), name = niceName(x.name);
@@ -1262,7 +1330,7 @@ function libCard(x, q) {
   if (q && crumbs(upOf(x.path)) !== dirName(+idOf(x.path)) || q && several()) { const at = document.createElement('span'); at.className = 'at'; at.textContent = crumbs(upOf(x.path)); go.append(at); }
   go.onclick = () => { if (!priv && lib.seen[x.key]) { lib.seen[x.key] = 0; keepLib(); const t = card.querySelector('.new'); if (t) t.remove(); } openRecent({ key: x.key, name: x.name, title: name, pages: 0, path: bare(x.path), handle: x.handle || null }); };
   st.innerHTML = STAR; paintStar(st, favKeys.has(x.key), name); st.onclick = () => starLib(x, name);
-  card.append(go, st); if (lib.seen[x.key]) { const t = document.createElement('span'); t.className = 'new'; t.textContent = 'New'; card.append(t); }
+  card.append(go, st); cardRate(card, x.key, name); if (lib.seen[x.key]) { const t = document.createElement('span'); t.className = 'new'; t.textContent = 'New'; card.append(t); }
   return card;
 }
 const paintStars = k => { for (const c of $('libGrid').querySelectorAll('.rcard')) if (c.dataset.key === k) paintStar(c.querySelector('.star'), favKeys.has(k)); };
@@ -1714,14 +1782,14 @@ async function syncMedia(A) {
 const animText = A => { const t = Object.entries(A).filter(e => Object.keys(e[1].pics).length).map(([k]) => AKEY.exec(k)[1]); return t.length ? 'Animations set up\n-----------------\n' + [...new Set(t)].join('\n') + '\n\n' : ''; };
 const splitsFor = (docs, lib) => Object.fromEntries(Object.entries(splits).filter(([k]) => own(docs, k) || own(lib, k)).sort());
 const writeFile = (docs, lib, an) => '// LuxFolio favourites, recents, bookmarks and notes. Read or copy this file as you like, but make changes in LuxFolio.\n//\n'
-  + (listText(lib) + animText(an) + notesText(docs)).split(/\r\n|[\r\n\u2028\u2029]/).map(l => ('// ' + l).trimEnd()).join('\n') + '\n' + NVAR + '=(' + JSON.stringify({ v: 2, i: nb.i, docs, pf: (folders.s[1] || {}).n || '', fl: folders, sp: splitsFor(docs, lib), lib, hid: hidden, an, ad: animBase || null }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ');\n';
+  + (listText(lib) + animText(an) + notesText(docs)).split(/\r\n|[\r\n\u2028\u2029]/).map(l => ('// ' + l).trimEnd()).join('\n') + '\n' + NVAR + '=(' + JSON.stringify({ v: 2, i: nb.i, docs, pf: (folders.s[1] || {}).n || '', fl: folders, sp: splitsFor(docs, lib), lib, rt: rates, hid: hidden, an, ad: animBase || null }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ');\n';
 const fileFolders = d => d.fl ? tidyFolders(d.fl) : tidyFolders({ at: 1, s: { 1: { n: d.pf } } });   // pf alone is from before there could be several
 function readFileText(text) {
   if (!text.trim()) return null;
   const a = text.lastIndexOf('\n' + NVAR + '=('), b = text.lastIndexOf(');');
   if (a < 0 || b < a) throw new Error('not a notes file');
   const d = JSON.parse(text.slice(a + NVAR.length + 3, b));
-  return { i: String(d.i || ''), docs: tidyDocs(d.docs), fl: fileFolders(d), sp: tidySplits(d.sp), lib: d.lib ? tidyLib(d.lib) : null, hid: tidyHidden(d.hid), an: d.an ? tidyAnim(d.an) : null, ad: tidyBase(d.ad) };   // lib is missing if an older LuxFolio wrote the file
+  return { i: String(d.i || ''), docs: tidyDocs(d.docs), fl: fileFolders(d), sp: tidySplits(d.sp), lib: d.lib ? tidyLib(d.lib) : null, rt: d.rt ? tidyRates(d.rt) : null, hid: tidyHidden(d.hid), an: d.an ? tidyAnim(d.an) : null, ad: tidyBase(d.ad) };   // lib is missing if an older LuxFolio wrote the file
 }
 async function mayWrite(ask) {
   const m = { mode: 'readwrite' };
@@ -1751,8 +1819,9 @@ function syncNotes(ask, wipeNotes) {
     if (got) takeBase(got.ad);
     const LA = localAnim(), GA = got && got.an, A = mergeAnim(LA, GA || {}, GA ? nb.a : {});
     if (got) takeSplits(got.sp, k => own(docs, k) || own(M, k));
-    if (!got || !G || !GA || wipeNotes || ((animBase || {}).at || 0) > ((got.ad || {}).at || 0) || JSON.stringify(A) !== JSON.stringify(GA) || JSON.stringify(splitsFor(docs, M)) !== JSON.stringify(got.sp) || Object.keys(sent).length || folders.at > got.fl.at || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G)) await saveTo(ndir, docs, M, A);
-    nb.b = marksOf(M); applyAnim(A, LA); nb.a = animMarks(A); if (seen === listsN) listsWait = false;
+    const RT = got && got.rt ? mergeRates(rates, got.rt, nb.r || {}) : sortObj(rates), rtNew = JSON.stringify(RT) !== JSON.stringify(rates); rates = RT; keepRates(); if (rtNew) { paintRatesAll(); }
+    if (!got || !G || !GA || wipeNotes || ((animBase || {}).at || 0) > ((got.ad || {}).at || 0) || JSON.stringify(A) !== JSON.stringify(GA) || JSON.stringify(splitsFor(docs, M)) !== JSON.stringify(got.sp) || Object.keys(sent).length || folders.at > got.fl.at || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G) || JSON.stringify(RT) !== JSON.stringify(got.rt || {})) await saveTo(ndir, docs, M, A);
+    nb.b = marksOf(M); nb.r = RT; applyAnim(A, LA); nb.a = animMarks(A); if (seen === listsN) listsWait = false;
     if (await applyLib(M, L)) showRecents();
     nb.c = docs; for (const id of Object.keys(sent)) if (nb.p[id] === sent[id]) delete nb.p[id];
     nproblem = ''; keepNotes(); await syncMedia(A).catch(console.error);
@@ -1772,6 +1841,7 @@ function loadBeside() {
     const f = fileFolders(d); if (f.at > folders.at) keepFolders(f);
     takeSplits(tidySplits(d.sp), k => own(nb.c, k) || (d.lib && own(d.lib, k)));
     takeBase(tidyBase(d.ad)); if (d.an) { const LA = localAnim(), GA = tidyAnim(d.an); applyAnim(mergeAnim(LA, GA, nb.a), LA); nb.a = animMarks(GA); }
+    if (d.rt) { const F = tidyRates(d.rt); rates = mergeRates(rates, F, nb.r || {}); keepRates(); nb.r = F; }
     if (d.lib) {   // take in what is new in the file; what is new here waits until the file can be written
       const L = await localLib(), G = tidyLib(d.lib); if (await applyLib(mergeLib(L, G, nb.b), L)) showRecents();
       nb.b = marksOf(G); const h = tidyHidden(d.hid); if (h.at > hidden.at) keepHidden(h);
@@ -1780,7 +1850,7 @@ function loadBeside() {
   });
 }
 async function startNotes() {
-  try { const d = JSON.parse(localStorage.getItem(NOTES)); if (d && d.p) nb = { i: String(d.i || ''), c: tidyDocs(d.c), p: d.p, b: d.b || {}, a: d.a || {}, m: d.m || {}, mn: d.mn || {} }; } catch (e) {}
+  try { const d = JSON.parse(localStorage.getItem(NOTES)); if (d && d.p) nb = { i: String(d.i || ''), c: tidyDocs(d.c), p: d.p, b: d.b || {}, a: d.a || {}, m: d.m || {}, mn: d.mn || {}, r: tidyRates(d.r) }; } catch (e) {}
   nq = nq.then(async () => {
     try { ndir = await idbDo('readonly', s => s.get(NDIR)) || null; for (let i = 1; i <= DIRMAX; i++) { const d = await idbDo('readonly', s => s.get(dirKey(i))); if (d) dirs[i] = d; } } catch (e) {}
     await loadBeside().catch(console.error);
@@ -2968,7 +3038,7 @@ $('tabFav').onclick = () => setTab('fav');
 $('tabLib').onclick = () => setTab('lib');
 $('libFind').oninput = e => { libQ = e.target.value.trim(); if (libQ) libDir = ''; if (listTab !== 'lib') { listTab = 'lib'; showRecents(); openLib(false); } else drawLib(); };   // searching from Recent or Favourites goes to the library
 $('libFind').onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { if (e.target.value) { e.preventDefault(); e.target.value = libQ = ''; drawLib(); } else e.target.blur(); } };
-$('libSort').value = pref('libSort', 'new') === 'az' ? 'az' : 'new'; $('libSort').onchange = e => { setPref('libSort', e.target.value); drawLib(); };
+$('libSort').value = ['az', 'rate'].includes(pref('libSort', 'new')) ? pref('libSort', 'new') : 'new'; $('libSort').onchange = e => { setPref('libSort', e.target.value); drawLib(); };
 $('libHideNo').onclick = () => hideAsk(''); $('libHideYes').onclick = () => hideFolder(hideDir).catch(console.error);
 $('libHide').onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); hideAsk(''); } };
 document.addEventListener('pointerdown', e => { if (!$('libHide').hidden && !e.target.closest('#libHide')) hideAsk(''); });
@@ -3001,30 +3071,31 @@ function showMenu(on) {
 $('menuBtn').onclick = () => showMenu($('menu').hidden);
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn, #clearDlg')) showMenu(false); }, true);
 for (const b of ['editBtn', 'shareBtn']) $(b).addEventListener('click', () => showMenu(false));
-function askClear() { showMenu(false); $('clrHist').checked = true; $('clrFavN').textContent = favKeys.size ? ' (' + favKeys.size + ')' : ''; $('clrNotesN').textContent = countNotes() ? ' (' + countNotes() + ')' : ''; $('clrNotesSay').textContent = 'Every marked page and everything you wrote. This can\'t be undone.'; $('clrFileSay').hidden = !nb.i; $('clrFileSay').textContent = 'History, favourites, notes and animations you clear are removed from your LuxFolio file and folder too.' + (ndir ? '' : ' You will be asked for the folder it is in.'); closeNote();
+function askClear() { showMenu(false); $('clrHist').checked = true; $('clrFavN').textContent = favKeys.size ? ' (' + favKeys.size + ')' : ''; $('clrRateN').textContent = Object.keys(rates).length ? ' (' + Object.keys(rates).length + ')' : ''; $('clrRate').checked = false; $('clrNotesN').textContent = countNotes() ? ' (' + countNotes() + ')' : ''; $('clrNotesSay').textContent = 'Every marked page and everything you wrote. This can\'t be undone.'; $('clrFileSay').hidden = !nb.i; $('clrFileSay').textContent = 'History, favourites, notes and animations you clear are removed from your LuxFolio file and folder too.' + (ndir ? '' : ' You will be asked for the folder it is in.'); closeNote();
   $('clrLib').checked = false; $('clrNotes').checked = $('clrFav').checked = $('clrWork').checked = $('clrPrefs').checked = false; $('clrGo').disabled = false; $('clearDlg').showModal(); }
 $('clearBtn').onclick = $('clearLink').onclick = askClear;
 $('clrCancel').onclick = () => $('clearDlg').close();
-for (const c of ['clrHist', 'clrFav', 'clrNotes', 'clrLib', 'clrWork', 'clrPrefs']) $(c).onchange = () => { $('clrGo').disabled = !($('clrHist').checked || $('clrFav').checked || $('clrNotes').checked || $('clrLib').checked || $('clrWork').checked || $('clrPrefs').checked); };
+for (const c of ['clrHist', 'clrFav', 'clrRate', 'clrNotes', 'clrLib', 'clrWork', 'clrPrefs']) $(c).onchange = () => { $('clrGo').disabled = !($('clrHist').checked || $('clrFav').checked || $('clrRate').checked || $('clrNotes').checked || $('clrLib').checked || $('clrWork').checked || $('clrPrefs').checked); };
 $('clrGo').onclick = async () => {
-  const h = $('clrHist').checked, f = $('clrFav').checked, w = $('clrWork').checked, p = $('clrPrefs').checked, nt = $('clrNotes').checked, lc = $('clrLib').checked, hid = p && (hidden.list.length > 0 || Object.keys(folders.s).length > 0 || !!animBase); let left = false;
+  const rt = $('clrRate').checked, h = $('clrHist').checked, f = $('clrFav').checked, w = $('clrWork').checked, p = $('clrPrefs').checked, nt = $('clrNotes').checked, lc = $('clrLib').checked, hid = p && (hidden.list.length > 0 || Object.keys(folders.s).length > 0 || !!animBase); let left = false;
   $('clrGo').disabled = true;
   try {
-    if (nt || f || h || hid || w) left = !await reachFile();   // first, while the click still counts as permission
+    if (nt || f || h || hid || w || rt) left = !await reachFile();   // first, while the click still counts as permission
     if (!left) {
       if (f) await clearFavourites();
+      if (rt) { rates = {}; privRate = null; keepRates(); paintRatesAll(); }
       if (h) await clearHistory();
       if (nt) await clearNotes();
       if (hid) { keepHidden({ at: Date.now(), list: [] }); keepFolders({ at: Date.now(), s: {} }); keepBase({ at: Date.now() }); }
       if (w) { if (editMode) leaveEdit(false); await clearWork(); nb.mn = {}; keepNotes(); storeKey = null; if (animBase) keepBase({ at: Date.now() }); }   // the open PDF must not be saved back
-      if ((f || h || hid || w) && nb.i) { listsChanged(); await syncNotes(false); if (nproblem) throw new Error('could not update the file'); }
+      if ((f || h || hid || w || rt) && nb.i) { listsChanged(); await syncNotes(false); if (nproblem) throw new Error('could not update the file'); }
     }
     if (lc || p) { await clearLib(); libLoaded = Promise.resolve(); }
     if (p && !(left && hid)) { for (const k of PREFS) localStorage.removeItem(k); for (const i of dirIds()) { delete dirs[i]; await idbDo('readwrite', s => s.delete(dirKey(i))); } await idbDo('readwrite', s => s.delete(GKEY)); }
   } catch (e) { console.error(e); $('clearDlg').close(); toast('Some of it could not be cleared. Please try again.'); return; }
   $('clearDlg').close();
   if (left) { toast((lc || (p && !hid) ? 'Only the rest was cleared. ' : 'Nothing was cleared. ') + 'Your LuxFolio file could not be reached, so its contents are still there.'); if (p || lc) setTimeout(() => location.reload(), 2600); return; }
-  if (w || p || lc) location.reload(); else toast([h, f, nt].filter(Boolean).length > 1 ? 'Cleared' : nt ? 'Bookmarks and notes cleared' : f ? 'Favourites cleared' : 'History cleared');   // start afresh, so nothing still open can be saved back
+  if (w || p || lc) location.reload(); else toast([h, f, nt, rt].filter(Boolean).length > 1 ? 'Cleared' : nt ? 'Bookmarks and notes cleared' : f ? 'Favourites cleared' : rt ? 'Ratings cleared' : 'History cleared');   // start afresh, so nothing still open can be saved back
 };
 $('rememberOn').onchange = async e => { remember = e.target.checked; setPref('remember', remember ? '1' : '0'); if (!remember) { await clearHistory(true).catch(console.error); if (nb.i) { listsChanged(); await syncNotes(true); } toast(nb.i && (nproblem || !ndir) ? 'History cleared here. Choose your LuxFolio folder in Settings to clear it from the file too.' : 'History cleared, and nothing more will be remembered'); } else { histPaused = false; savePage(+$('pageInput').value); } };
 $('zoomBtn').onclick = () => showZoom(!zooming);
@@ -3160,6 +3231,8 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape' && !$('note').hidden) { closeNote(true); return; }
   if (e.key === 'Escape' && !$('menu').hidden) { showMenu(false); return; }
+  if (/^[0-5]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && ae && ae.closest && ae.closest('.rcard') && !shared) { const c = ae.closest('.rcard'); if (c.dataset.key) { setRate(c.dataset.key, +e.key); return; } }
+  if (e.key === 'Escape' && !$('rateMenu').hidden) { rateMenu(false); return; }
   if (lib) { if (e.key === 'Escape') { if (!$('libHide').hidden) hideAsk(''); else showLibrary(false); } return; }
   if (e.key === 'Escape' && editMode && !zooming && !document.fullscreenElement) { if (ae && $('panel').contains(ae)) ae.blur(); toggleEdit(true); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && flip) { e.preventDefault(); if (side === 'find') { $('findBox').focus(); $('findBox').select(); } else showSide('find'); return; }
@@ -3178,6 +3251,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'l' || e.key === 'L') $('themeBtn').click();
   else if (e.key === 'p' || e.key === 'P') $('autoBtn').click();
   else if ((e.key === 'v' || e.key === 'V') && !shared) $('favBtn').click();
+  else if (/^[0-5]$/.test(e.key) && !shared && storeKey) setRate(storeKey, +e.key);
   else if ((e.key === 'b' || e.key === 'B') && !shared) { e.preventDefault(); $('markBtn').click(); }
   else if ((e.key === 'n' || e.key === 'N') && !shared) $('notesBtn').click();
   else if ((e.key === 'o' || e.key === 'O') && (!shared || cover)) $('openBtn').click();

@@ -26,6 +26,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 - Auto-play and page-turn sound
 - Pictures that slide into place, and pictures you can swap for a video, a slideshow or a 360° panorama
 - Recent magazines and favourites, reopened at the page you left
+- Star ratings from one to five, with the Library filtered or sorted by rating
 - A library of everything in up to three PDF folders, by subfolder, with search by name or for words inside the PDFs
 - PDFs saved as two-page spreads can be shown as single pages
 - Page bookmarks and notes with a picture of each page, for this PDF or all of them, kept in the browser or in a file you can back up
@@ -41,6 +42,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 | C, T, S | Contents, thumbnails, search |
 | Z | Zoom |
 | V | Add to or remove from favourites |
+| 1–5, 0 | Give a rating of one to five stars, or clear it |
 | B, N | Bookmark this page, list bookmarks and notes |
 | P | Auto-play |
 | M, G | Magazine or book, glossy or matte |
@@ -51,15 +53,15 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 
 ## Privacy
 
-Nothing is sent anywhere. Recent magazines, favourites, bookmarks and notes, reading positions, animations, videos and preferences are kept in your own browser, and **Settings > Clear saved details** removes them. Searches are never saved.
+Nothing is sent anywhere. Recent magazines, favourites, ratings, bookmarks and notes, reading positions, animations, videos and preferences are kept in your own browser, and **Settings > Clear saved details** removes them. Searches are never saved.
 
-A shareable copy contains the PDF, its animations and any videos or slideshow pictures you added. It contains no history, no favourites, no notes and no original file names. Where and when panoramas and slideshow pictures were taken is left out of the copy. Details stored inside the PDF itself, such as an author name, and inside added videos, such as the location some cameras and drones record, are still there.
+A shareable copy contains the PDF, its animations and any videos or slideshow pictures you added. It contains no history, no favourites, no ratings, no notes and no original file names. Where and when panoramas and slideshow pictures were taken is left out of the copy. Details stored inside the PDF itself, such as an author name, and inside added videos, such as the location some cameras and drones record, are still there.
 
 ### Keeping your lists and notes safe
 
 In **Settings > Folders**:
 
-- **Keep my lists and notes safe**: choose the folder that has `LuxFolio Viewer.html` in it. LuxFolio writes `LuxFolio notes.txt` there, holding your favourites, recents, bookmarks, notes, animations, and the names of your PDF folders and hidden folders. Videos and slideshow pictures you add are copied to a `LuxFolio media` folder beside it; your originals are not touched. If the browser is cleared, they come back when LuxFolio is next opened; choose the folder again to carry on saving to the file.
+- **Keep my lists and notes safe**: choose the folder that has `LuxFolio Viewer.html` in it. LuxFolio writes `LuxFolio notes.txt` there, holding your favourites, recents, ratings, bookmarks, notes, animations, and the names of your PDF folders and hidden folders. Videos and slideshow pictures you add are copied to a `LuxFolio media` folder beside it; your originals are not touched. If the browser is cleared, they come back when LuxFolio is next opened; choose the folder again to carry on saving to the file.
 - **Your PDF folders**: choose the main folder you keep PDFs in, and add up to two more if you like, such as OneDrive or Google Drive folders on the PC. LuxFolio only reads them. PDFs are found again wherever they are moved inside them, and the Library tab shows them all. Click the arrow beside a folder to collapse or expand it. **Inside PDFs** searches their words: LuxFolio first reads each PDF once and keeps its text in this browser, never in the notes file or a shareable copy. Right-click a folder to hide it; hidden folders are listed in Settings.
 
 LuxFolio reads `LuxFolio notes.txt` by running it, which is how a page opened from your own disk can read a file beside it without asking every time. So keep `LuxFolio Viewer.html` in a folder of your own, not in Downloads or a folder other people can put files in. The file lists names, covers and notes in a form anyone using the computer can read, and `.gitignore` keeps it and the `LuxFolio media` folder out of this project. **Clear saved details** removes what you clear from the file and the media folder as well.

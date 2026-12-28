@@ -300,7 +300,31 @@
   .rcard .star { position: absolute; right: calc(16px + var(--cover, 420px) * .036); top: calc(var(--cover, 420px) - 38px); width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 50%; background: rgba(18,15,13,.84); color: #efe6dc; }
   .rcard .star:hover { background: #000; }
   .rcard .star svg, .starBtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; display: block; }
-  .rcard .star.faved { color: #d9a35b; } .rcard .star.faved svg, .starBtn.faved svg { fill: currentColor; }
+  .rcard .star.faved, .starBtn.faved { color: #e5484d; } .rcard .star.faved svg, .starBtn.faved svg { fill: currentColor; }
+  #tabFav svg { color: #e5484d; }
+  .rs { width: 22px; height: 22px; padding: 0; border: 0; background: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; color: var(--muted); }
+  .rs svg { width: 15px; height: 15px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+  .rs, .rs.on, .rs:hover, .rs:active { background: none !important; box-shadow: none !important; border: 0 !important; min-height: 0 !important; padding: 0 !important; }
+  .rs.on, .rs.hov { color: #d9a35b !important; } .rs.on svg { fill: currentColor; } .rs.hov svg { fill: rgba(217,163,91,.55); }
+  .rcard .rate { display: flex; justify-content: center; height: 24px; margin-top: 1px; opacity: 0; transition: opacity .15s; }
+  .rcard .rate.rated, .rcard:hover .rate, .rcard:focus-within .rate { opacity: 1; }
+  @media (hover: none) { .rcard .rate { opacity: 1; } }
+  #rateBar { display: inline-flex; align-items: center; margin-left: 10px; padding: 2px 4px; border-radius: 9px; flex: none; }
+  #rateBar:hover { background: var(--soft); } #rateBar .rs { width: 25px; height: 30px; } #rateBar .rs svg { width: 18px; height: 18px; } #rateBar .rs:not(.on):not(.hov) { color: var(--ink); opacity: .6; }
+  body:not(.loaded) #rateBar, body.library #rateBar, body.shared #rateBar { display: none; }
+  :is(body.back-blur, body.back-grey).hardback.loaded:not(.library) header #rateBar { background: var(--bar); }
+  #rateF { position: relative; display: inline-flex; align-items: center; gap: 2px; margin-left: 18px; color: var(--muted); flex: none; }
+  #rateF .lab { margin-right: 8px; }
+  #rateMode { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 9px; margin-right: 4px; border-radius: 8px; border: 1px solid var(--edge); background: var(--field); color: var(--ink); font: inherit; }
+  #rateStars .rs { width: 27px; height: 34px; } #rateStars .rs svg { width: 19px; height: 19px; }
+  #rateClr { width: 28px; height: 28px; min-height: 0; padding: 0; margin-left: 4px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--soft); color: var(--muted); }
+  #rateClr:hover { color: var(--ink); }
+  #rateMenu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 40px; min-width: 220px; display: flex; flex-direction: column; padding: 6px; background: var(--pop); border: 1px solid var(--popedge); border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.45); }
+  #rateMenu[hidden] { display: none; }
+  #rateMenu button { text-align: left; padding: 9px 12px 9px 34px; border-radius: 8px; background: none; color: var(--ink); position: relative; justify-content: flex-start; min-height: 0; }
+  #rateMenu button:hover, #rateMenu button:focus-visible { background: var(--soft); }
+  #rateMenu button.on::before { content: '✓'; position: absolute; left: 12px; color: var(--acct); }
+  #rateMenu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; width: auto; }
   .rcard.gone .go { opacity: .35; }
   #fixBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; max-width: 760px; padding: 12px 16px; background: var(--bar); border: 1px solid var(--edge2); border-radius: 12px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
   #fixSay { overflow-wrap: anywhere; } #fixBar .fb { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; } #fixBar button { background: var(--soft); font-size: 13.5px; }
