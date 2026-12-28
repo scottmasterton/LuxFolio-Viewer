@@ -53,7 +53,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 
 Nothing is sent anywhere. Recent magazines, favourites, bookmarks and notes, reading positions, animations, videos and preferences are kept in your own browser, and **Settings > Clear saved details** removes them. Searches are never saved.
 
-A shareable copy contains the PDF, its animations and any videos or slideshow pictures you added. It contains no history, no favourites, no notes and no original file names. Details stored inside those files, such as an author name in the PDF or a location in a slideshow photo, are still there. The location is taken out of 360° panoramas saved as JPG.
+A shareable copy contains the PDF, its animations and any videos or slideshow pictures you added. It contains no history, no favourites, no notes and no original file names. Where and when panoramas and slideshow pictures were taken is left out of the copy. Details stored inside the PDF itself, such as an author name, and inside added videos, such as the location some cameras and drones record, are still there.
 
 ### Keeping your lists and notes safe
 
@@ -62,7 +62,7 @@ In **Settings > Folders**:
 - **Keep my lists and notes safe**: choose the folder that has `LuxFolio Viewer.html` in it. LuxFolio writes `LuxFolio notes.txt` there, holding your favourites, recents, bookmarks, notes, animations, and the names of your PDF folders and hidden folders. Videos and slideshow pictures you add are copied to a `LuxFolio media` folder beside it; your originals are not touched. If the browser is cleared, they come back when LuxFolio is next opened; choose the folder again to carry on saving to the file.
 - **Your PDF folders**: choose the main folder you keep PDFs in, and add up to two more if you like, such as OneDrive or Google Drive folders on the PC. LuxFolio only reads them. PDFs are found again wherever they are moved inside them, and the Library tab shows them all. Click the arrow beside a folder to collapse or expand it. **Inside PDFs** searches their words: LuxFolio first reads each PDF once and keeps its text in this browser, never in the notes file or a shareable copy. Right-click a folder to hide it; hidden folders are listed in Settings.
 
-The file lists names, covers and notes in a form anyone using the computer can read, and `.gitignore` keeps it and the `LuxFolio media` folder out of this project. **Clear saved details** removes what you clear from the file and the media folder as well.
+LuxFolio reads `LuxFolio notes.txt` by running it, which is how a page opened from your own disk can read a file beside it without asking every time. So keep `LuxFolio Viewer.html` in a folder of your own, not in Downloads or a folder other people can put files in. The file lists names, covers and notes in a form anyone using the computer can read, and `.gitignore` keeps it and the `LuxFolio media` folder out of this project. **Clear saved details** removes what you clear from the file and the media folder as well.
 
 LuxFolio loads that file as a small script, because a page opened from disk cannot read a neighbouring file any other way. Only put a file there that LuxFolio made.
 

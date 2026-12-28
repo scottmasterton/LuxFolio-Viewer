@@ -38,6 +38,8 @@ def build():
     if sorted(found) != sorted(parts):
         sys.exit("src/app.html must contain each placeholder once.\n  expected: %s\n  found:    %s"
                  % (sorted(parts), sorted(found)))
+    if "</style" in parts["STYLE"].lower():
+        sys.exit("src/style.css contains '</style', which would end the styles early.")
     for key in ("PDFJS", "PAGEFLIP", "PDFJS_WORKER", "APP_JS"):
         if "</script" in parts[key].lower():
             sys.exit("%s contains '</script', which would end the page early. Write it as '<\\/script'." % PARTS[key])

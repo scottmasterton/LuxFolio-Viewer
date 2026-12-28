@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.17.1 – 28 December 2026
+
+Fixes, from a review of the code:
+
+- A PDF title with hidden line breaks could have run as code when LuxFolio next read its notes file
+- Links inside PDFs only open web pages and email, never programs or files on the computer
+- A settings file is checked before it is used
+- Shareable copies leave out where and when panoramas and slideshow pictures were taken, whether they are JPG, PNG or WebP, and say if any could not be added
+- A PDF that will not open, or needs a password, leaves the one you are reading as it was
+- Full-screen photos stop looking for the next photo once closed
+- A PDF that hangs while being read for searching is given up after 40 seconds, not 40 seconds a page
+- Closing a PDF stops everything still being done for it
+- Pages lying flat in one-page view, and pages turned past quickly, are drawn with less work
+- Smaller fixes: a tiny window, the Library's Esc key, slideshow arrow labels, line endings in saved notes, and searching for unusual letters
+
 ## 1.17.0 – 28 December 2026
 
 - A ✕ at the top right closes the PDF and goes back to the opening screen; the light and dark switch sits just to its left

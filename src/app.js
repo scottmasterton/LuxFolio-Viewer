@@ -88,7 +88,7 @@ function buildReel(sp, canvas, urls, cfg) {
   const stop = e => e.stopPropagation();
   ['mousedown', 'touchstart', 'pointerdown'].forEach(ev => reel.addEventListener(ev, stop));
   if (items.length > 1) {
-    const mk = (cls, txt, dir) => { const b = document.createElement('button'); b.className = 'rarrow ' + cls; b.textContent = txt;
+    const mk = (cls, txt, dir) => { const b = document.createElement('button'); b.className = 'rarrow ' + cls; b.textContent = txt; b.setAttribute('aria-label', dir < 0 ? 'Previous picture' : 'Next picture');
       b.addEventListener('click', e => { e.stopPropagation(); reelShow(R, R.i + dir, dir); reelStart(R); }); reel.appendChild(b); };
     mk('l', '‹', -1); mk('r', '›', 1);
     const dots = document.createElement('div'); dots.className = 'rdots';
@@ -166,12 +166,12 @@ function buildPano(url, cfg, big) {
       const pr = g.createProgram(); g.attachShader(pr, sh(g.VERTEX_SHADER, PVERT)); g.attachShader(pr, sh(g.FRAGMENT_SHADER, PFRAG)); g.linkProgram(pr); if (!g.getProgramParameter(pr, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(pr)); g.useProgram(pr);
       g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); const at = g.getAttribLocation(pr, 'p'); g.enableVertexAttribArray(at); g.vertexAttribPointer(at, 2, g.FLOAT, false, 0, 0);
       g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, bmp); g.generateMipmap(g.TEXTURE_2D);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE); bmp.close();
+      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE); bmp.close(); bmp = null;
       U = { a: g.getUniformLocation(pr, 'a'), v: g.getUniformLocation(pr, 'v'), z: g.getUniformLocation(pr, 'z') }; gl = g; cv = c; el.prepend(c);
       const size = () => { const k = Math.min(2, window.devicePixelRatio || 1), W = Math.max(2, Math.round(el.clientWidth * k)), H = Math.max(2, Math.round(el.clientHeight * k)); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; draw(); } };
       ro = new ResizeObserver(size); ro.observe(el); size(); draw(); el.classList.add('ready');
       c.addEventListener('webglcontextlost', () => { if (gl === g) V.stop(); });
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); if (bmp) try { bmp.close(); } catch (x) {} }
   };
   V.stop = () => {
     V.run++; cancelAnimationFrame(raf); raf = 0; if (ro) ro.disconnect(); ro = null; el.classList.remove('ready', 'used'); const g = gl; gl = null;
@@ -186,10 +186,41 @@ function buildPano(url, cfg, big) {
   return V;
 }
 // A panorama from a drone or a phone says where it was taken. That is left out of a copy made for other people.
+// Only web pages and email: a PDF can point a link at programs and files on the computer too.
+function safeUrl(u) { try { const x = new URL(String(u || '')); return ['http:', 'https:', 'mailto:'].includes(x.protocol) ? x.href : null; } catch (e) { return null; } }
+// A copy of a picture without where or when it was taken. A JPG keeps its own data and loses only the extras
+// (EXIF, XMP, IPTC, comments, and any further pictures after the end). Anything else, or a JPG that cannot be
+// read for certain, is drawn afresh, which keeps nothing but the picture. Null if neither works.
 async function plainJpeg(blob) {
-  const b = new Uint8Array(await blob.arrayBuffer()); if (b[0] !== 0xff || b[1] !== 0xd8) return blob; const keep = [b.subarray(0, 2)]; let i = 2;
-  while (i + 4 <= b.length && b[i] === 0xff && b[i + 1] !== 0xda) { const n = 2 + (b[i + 2] << 8 | b[i + 3]), t = b[i + 1]; if (!(t === 0xe1 || t === 0xed || t === 0xfe)) keep.push(b.subarray(i, i + n)); i += n; }
-  keep.push(b.subarray(i)); return new Blob(keep, { type: 'image/jpeg' });
+  const b = new Uint8Array(await blob.arrayBuffer());
+  const redraw = async () => {
+    try {
+      const bm = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; c.getContext('2d').drawImage(bm, 0, 0); bm.close();
+      const type = blob.type === 'image/png' || blob.type === 'image/webp' ? blob.type : 'image/jpeg';
+      const out = await new Promise(ok => c.toBlob(ok, type, .92)); c.width = 0; return out;
+    } catch (e) { console.error(e); return null; }
+  };
+  if (b[0] !== 0xff || b[1] !== 0xd8) return redraw();
+  const keep = [b.subarray(0, 2)]; let i = 2;
+  for (;;) {
+    if (i >= b.length || b[i] !== 0xff) return redraw();
+    let j = i; while (j < b.length && b[j] === 0xff) j++;   // fill bytes before a marker
+    if (j >= b.length) return redraw();
+    const t = b[j];
+    if (t === 0x01 || (t >= 0xd0 && t <= 0xd7)) { i = j + 1; continue; }   // markers with nothing after them
+    if (t === 0xd9) return redraw();
+    if (j + 2 >= b.length) return redraw();
+    const n = b[j + 1] << 8 | b[j + 2]; if (n < 2 || j + 1 + n > b.length) return redraw();
+    if (t === 0xda) {   // the picture itself, up to its end marker; anything after that is left behind
+      let e = j + 1 + n; while (e + 1 < b.length && !(b[e] === 0xff && b[e + 1] === 0xd9)) e++;
+      if (e + 1 >= b.length) return redraw();
+      keep.push(b.subarray(j - 1, e + 2)); break;
+    }
+    const mpf = t === 0xe2 && b[j + 3] === 0x4d && b[j + 4] === 0x50 && b[j + 5] === 0x46;   // points at the pictures left behind
+    if (!(t === 0xe1 || t === 0xed || t === 0xfe || mpf)) keep.push(new Uint8Array([0xff]), b.subarray(j, j + 1 + n));
+    i = j + 1 + n;
+  }
+  return new Blob(keep, { type: 'image/jpeg' });
 }
 
 function stopVideos(P) { if (P && P.sprites) P.sprites.forEach(s => { clearTimeout(s.vt); if (s.pano) s.pano.stop(); if (s.video) { s.video.pause(); } if (s.reel) reelStop(s.reel); }); }
@@ -341,12 +372,11 @@ async function openFile(file, handle) {
   if (!file) return;
   if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { toast('That is not a PDF'); return; }
   const bytes = new Uint8Array(await file.arrayBuffer());
-  forgetVideoURLs();
   const sKey = 'fbanim:' + file.name + ':' + file.size;
-  const wanted = findAgain; findAgain = null; docHandle = handle || null; closeNote();
+  const wanted = findAgain; findAgain = null;
   const before = wanted && wanted.key !== sKey && wanted.name === file.name ? splits[wanted.key] : null;
   lookGiven = wanted && wanted.key !== sKey && splits[wanted.key] ? splits[wanted.key].l : null;
-  if (!await openBytes(bytes, file.name, sKey, before ? before.m : 0)) return;
+  if (!await openBytes(bytes, file.name, sKey, before ? before.m : 0, () => { forgetVideoURLs(); docHandle = handle || null; closeNote(); })) return;
   const raw = pdf.raw || pdf;
   if (wanted && !docPriv && wanted.key !== sKey && (wanted.name === file.name || wanted.pages === pdf.numPages || wanted.pages === raw.numPages)) {   // found again under a new name
     const old = !splits[wanted.key] && split; let n = savedPage(wanted.key); await moveRec(wanted.key, sKey).catch(console.error); if (old) { n = samePage(n, raw, pdf); renumber(sKey, raw, pdf); } if (n > 1 && n <= pdf.numPages) goToPdfPage(n);
@@ -369,23 +399,26 @@ async function chooseSplit(sKey, given) {
     if (split && !known && !given) { moved = n => samePage(n, raw, pdf); if (sKey && !docPriv) renumber(sKey, raw, pdf); }
   } catch (e) { console.error(e); split = 0; pdf = raw; }
 }
-async function openBytes(bytes, name, sKey, given) {
-  showProgress('Opening ' + (name || 'PDF') + '…', 0.1);
-  try {
-    pdfBytes = bytes; fileName = name || 'document.pdf';
-    const old = pdf; pdf = null; if (old) { try { old.destroy(); } catch (e) {} }
-    pdf = await pdfjsLib.getDocument(Object.assign({ data: bytes.slice(), isEvalSupported: false }, pdfWorker ? { worker: pdfWorker } : {})).promise;
-  } catch (e) { hideProgress(); toast('Could not open that PDF'); console.error(e); return; }
-  docTitle = fileName.replace(/\.pdf$/i, '');
-  try { const m = await pdf.getMetadata(); const t = m.info && m.info.Title && m.info.Title.trim();
-    if (t && !/^untitled$/i.test(t)) docTitle = t; } catch (e) {}
+let openGen = 0;
+async function openBytes(bytes, name, sKey, given, ready) {
+  const gen = ++openGen; showProgress('Opening ' + (name || 'PDF') + '…', 0.1);
+  let doc;   // the PDF on screen is only let go once this one has opened
+  try { doc = await pdfjsLib.getDocument(Object.assign({ data: bytes.slice(), isEvalSupported: false }, pdfWorker ? { worker: pdfWorker } : {})).promise; }
+  catch (e) { console.error(e); if (gen === openGen) { hideProgress(); toast(e && e.name === 'PasswordException' ? 'That PDF is locked with a password, which LuxFolio cannot open' : 'Could not open that PDF'); } return; }
+  if (gen !== openGen) { try { doc.destroy(); } catch (e) {} return; }   // another was opened meanwhile
+  if (ready) ready();
+  pdfBytes = bytes; fileName = name || 'document.pdf';
+  { const old = pdf; pdf = doc; if (old) { try { old.destroy(); } catch (e) {} } }
+  docTitle = fileName.replace(/\.pdf$/i, '').replace(/[\r\n\u2028\u2029]+/g, ' ');
+  try { const m = await doc.getMetadata(); const t = m.info && m.info.Title && m.info.Title.trim();
+    if (t && !/^untitled$/i.test(t)) docTitle = t.replace(/[\s\u2028\u2029]+/g, ' ').slice(0, 300); } catch (e) {}
   docPriv = priv && !shared; document.body.classList.toggle('private', docPriv); $('privTag').hidden = !docPriv;
   if (docPriv) { if (editMode) toggleEdit(true); if (side === 'notes') showSide('', false); }
   $('title').textContent = docTitle; setTitle(docPriv ? 'LuxFolio Viewer' : docTitle + ' – LuxFolio Viewer');   // the browser's own history keeps page titles
   showProgress('Preparing pages…', 0.7);
   if (editMode) leaveEdit(false);
   if (sKey) storeKey = sKey;
-  await chooseSplit(sKey, given); if (sKey) settings = load();
+  await chooseSplit(sKey, given); if (gen !== openGen) return; if (sKey) settings = load();
   selected = null; syncPanel(); showZoom(false); setAuto(false); resetFind(); showLibrary(false);
   histPaused = false;
   hideProgress();
@@ -519,7 +552,7 @@ async function setSplit(m) {
 async function layOut(n) {
   readTone(pdf);
   const v = (await pdf.getPage(1)).getViewport({ scale: 1 }); pageAspect = v.width / v.height;
-  $('animOn').checked = settings.enabled; $('docMeta').textContent = '· ' + pdf.numPages + ' pages';
+  $('animOn').checked = settings.enabled; $('docMeta').textContent = '· ' + pdf.numPages + ' pages'; $('pageInput').max = pdf.numPages;
   one = wantOne(); buildBook(n <= 1 ? 0 : Math.max(0, bookList().indexOf(n))); buildToc();
 }
 
@@ -536,14 +569,15 @@ function buildBook(startIdx) {
   if (!pdf) return;
   { const was = one; one = wantOne(); document.body.classList.toggle('one', one);   // one page or two: carry on from the same page
     if (was !== one && book.length) { const at = Math.max(0, Math.min(book.length - 1, startIdx || 0)), n = [at, at + 1, at - 1].map(i => book[i] && book[i].n).find(Boolean); startIdx = n ? Math.max(0, bookList().indexOf(n)) : 0; } }
-  renderGen++;
-  book.forEach(stopVideos);
+  renderGen++; aroundRun++;
+  book.forEach(stopVideos); book.forEach(P => clearTimeout(P.settleT));
   try { if (flip) flip.destroy(); } catch (e) {}
   flip = null;
   const wrap = $('bookWrap'); wrap.innerHTML = '';
   const list = bookList();
   const st = $('stage'), rim = boardEdge((st.clientHeight - 24) / 1.05), availW = st.clientWidth - 90 - 2 * rim - 2 * blockEdge(rim * 50), availH = st.clientHeight - 24 - 2 * rim;
   pageW = Math.floor(Math.min(one ? st.clientWidth - 90 : availW / 2, availH * pageAspect)); pageH = Math.floor(pageW / pageAspect);
+  if (pageW < 40 || pageH < 40) { pageW = Math.max(pageW, 40); pageH = Math.max(pageH, 40); }   // minimised or squeezed: keep going, it is rebuilt when the window grows
   const el = document.createElement('div'); wrap.appendChild(el);
   book = list.map((n, i) => {
     const d = document.createElement('div'); d.className = 'page' + (n == null ? ' blank' : '');
@@ -638,7 +672,7 @@ async function sharpen() {
       await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
       if (run !== sharpRun || !P.rendered || !P.full) { c.width = 0; if (run !== sharpRun) return; continue; }
       const T = curveTable(c.width, c.height, sideOf(i), i === 0 || i === book.length - 1);
-      const b = bendRegion(c, 0, 0, T, true).canvas; c.width = 0;
+      const b = bendRegion(c, 0, 0, T, true).canvas; if (b !== c) c.width = 0;
       b.className = 'base'; b.style.visibility = P.full.style.visibility;
       if (P.sharp) { P.sharp.remove(); P.sharp.width = 0; }
       P.full.after(b); P.sharp = b; P.sharpRes = want;
@@ -695,7 +729,7 @@ function hitBoxes(t, a, b) {
 }
 function resetFind() { findRun++; textCache = new Map(); hits = []; hitNow = -1; $('findBox').value = ''; $('findInfo').textContent = ''; $('findList').innerHTML = ''; }
 async function runFind() {
-  const run = ++findRun, doc = pdf, q = fold($('findBox').value.trim()).out, list = $('findList'), info = $('findInfo');
+  const run = ++findRun, doc = pdf, q = fold($('findBox').value).out.trim(), list = $('findList'), info = $('findInfo');
   hits = []; hitNow = -1; list.innerHTML = ''; info.textContent = ''; book.forEach(drawHits);
   if (!doc || q.length < 2) { if (q) info.textContent = 'Type at least two letters.'; return; }
   const re = phraseRe(q);
@@ -1079,7 +1113,7 @@ function setHidden(list) { keepHidden({ at: Date.now(), list }); listsChanged();
 const upOf = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '', leaf = path => path.slice(path.lastIndexOf('/') + 1);
 const keepLib = () => idbDo('readwrite', s => s.put({ seen: lib.seen, items: lib.items.map(({ handle, ...x }) => x), done: lib.done }, LIST)).catch(() => {});
 async function clearLib() {
-  libPause(); lib = { items: [], seen: {}, done: [] }; libDir = ''; libAt = 0; libTried.clear(); keepShut(() => true);
+  libPause(); lib = { items: [], seen: {}, done: [] }; libDir = ''; libAt = 0; libTried.clear(); keepShut(() => true); readFull = false; readTried.clear();
   stopReading(); localStorage.removeItem('fbanim:inside'); await idbDo('readwrite', s => s.delete(rangeOf(COV))); await idbDo('readwrite', s => s.delete(LIST)); await dropText(() => true);
 }
 function libPause() { libRun++; libSay = ''; }
@@ -1136,7 +1170,7 @@ $('libFresh').onclick = async () => {
   toast(libAsk.length || libGone.length ? 'Not every folder could be looked in' : more || less ? [more && more + ' new', less && less + ' gone'].filter(Boolean).join(', ') : 'Nothing has changed');
 };
 // Only the looking; covers and reading carry on behind it.
-function openLib2() { return new Promise((ok, no) => { const t0 = libAt; openLib(true, true).then(ok, no); const w = setInterval(() => { if (libAt !== t0) { clearInterval(w); ok(); } }, 60); setTimeout(() => { clearInterval(w); ok(); }, 60000); }); }
+function openLib2() { return new Promise((ok, no) => { const t0 = libAt, end = f => v => { clearInterval(w); clearTimeout(t); f(v); }; const w = setInterval(() => { if (libAt !== t0) end(ok)(); }, 60), t = setTimeout(end(ok), 60000); openLib(true, true).then(end(ok), end(no)); }); }
 // Folders in the list that have been closed. Only how the list looks: what is in them still counts, shows and is searched.
 const CHEV = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
 const shut = new Set((() => { try { const l = JSON.parse(pref('shut', '[]')); return Array.isArray(l) ? l.filter(x => typeof x === 'string') : []; } catch (e) { return []; } })());
@@ -1306,7 +1340,7 @@ async function readText(file, worker) {
     const doc = await soon(task.promise), pages = [], sz = []; let chars = 0;
     for (let n = 1; n <= doc.numPages; n++) {
       let text = '', size = sz[sz.length - 1] || [595, 842];
-      try { const page = await soon(doc.getPage(n)), v = page.getViewport({ scale: 1 }); size = [Math.round(v.width * 10) / 10, Math.round(v.height * 10) / 10]; text = textOf(await soon(page.getTextContent())).text.replace(/\f/g, ' '); page.cleanup(); } catch (e) { if (n === 1 && e.message === 'took too long') throw e; }   // one bad page does not spoil the rest
+      try { const page = await soon(doc.getPage(n)), v = page.getViewport({ scale: 1 }); size = [Math.round(v.width * 10) / 10, Math.round(v.height * 10) / 10]; text = textOf(await soon(page.getTextContent())).text.replace(/\f/g, ' '); page.cleanup(); } catch (e) { if (e.message === 'took too long') throw e; }   // one bad page does not spoil the rest, but a stuck reader does
       pages.push(text); sz.push(size); chars += text.length; if (chars > 3e7) break;
     }
     return { pages, sz, words: pages.some(p => p.trim().length > 1) };
@@ -1318,7 +1352,7 @@ async function readAll() {
   const todo = once.filter(x => x.handle && !have.has(x.key) && !readTried.has(x.key)).sort((a, b) => b.mod - a.mod);
   if (reading % 2) return;   // already at it: anything new is picked up at the end
   readTotal = once.length; readDone = once.filter(x => have.has(x.key)).length; if (!todo.length) { sayReading(); return; }
-  if (reading % 2) return; const run = ++reading, live = () => run === reading && readState() === 'on'; sayReading();
+  const run = ++reading, live = () => run === reading && readState() === 'on'; sayReading();
   const lane = async () => {
     let worker = null, used = 0;
     while (todo.length && live()) {
@@ -1326,14 +1360,13 @@ async function readAll() {
       if (!worker || used++ > 40) { if (worker) { worker.destroy(); worker.port0.terminate(); } const w = new Worker(pdfjsLib.GlobalWorkerOptions.workerSrc); worker = new pdfjsLib.PDFWorker({ port: w }); worker.port0 = w; used = 0; }
       let rec = null, asIs = null;
       try { const r = await readText(await x.handle.getFile(), worker), all = r.pages.join(FF); rec = { n: r.pages.length, sz: r.sz, words: r.words }; if (r.words) { rec.f = await squeeze(foldAll(all)); asIs = await squeeze(all); } }
-      catch (e) { if (e && e.name === 'PasswordException') rec = { n: 0, sz: [], locked: true }; else if (e && e.name === 'InvalidPDFException') rec = { n: 0, sz: [], bad: true }; }
+      catch (e) { if (e && e.name === 'PasswordException') rec = { n: 0, sz: [], locked: true }; else if (e && e.name === 'InvalidPDFException') rec = { n: 0, sz: [], bad: true }; else if (e && e.message === 'took too long') used = Infinity; }
       if (!live()) { readTried.delete(x.key); break; }
       if (rec && !isHidden(x.path) && own(lib.seen, x.key)) try {
-        if (asIs) await idbDo('readwrite', s => s.put(asIs, SNP + x.key));
-        await idbDo('readwrite', s => s.put(rec, TXT + x.key));
+        await idbDo('readwrite', s => { if (asIs) s.put(asIs, SNP + x.key); return s.put(rec, TXT + x.key); });   // both or neither
         if (!live() || isHidden(x.path) || !own(lib.seen, x.key)) for (const pre of [TXT, SNP]) await idbDo('readwrite', s => s.delete(pre + x.key));   // cleared or hidden meanwhile
         else if (found && inside && libQ === found.q) { await checkOne(x, found); drawSoon(); }
-      } catch (e) { console.warn(e); readFull = true; stopReading(); }
+      } catch (e) { console.warn(e); if (e && e.name === 'QuotaExceededError') { readFull = true; stopReading(); } }
       readDone++; sayReading();
     }
     if (worker) { worker.destroy(); worker.port0.terminate(); }
@@ -1584,7 +1617,8 @@ function listText(lib) {
 function notesText(docs) {
   let s = '';
   for (const d of Object.values(docs)) {
-    s += d.title + '\n' + '-'.repeat(Math.min(60, d.title.length || 1)) + '\n';
+    const t = d.title.replace(/[\r\n\u2028\u2029]+/g, ' ');   // a title is one line, whatever the PDF says
+    s += t + '\n' + '-'.repeat(Math.min(60, t.length || 1)) + '\n';
     for (const n of Object.keys(d.pages).sort((x, y) => x - y)) s += 'Page ' + n + (d.pages[n].t ? ': ' + d.pages[n].t.replace(/\s*[\r\n\u2028\u2029]+\s*/g, '\n    ') : '') + '\n';
     s += '\n';
   }
@@ -1674,7 +1708,7 @@ async function syncMedia(A) {
 const animText = A => { const t = Object.entries(A).filter(e => Object.keys(e[1].pics).length).map(([k]) => AKEY.exec(k)[1]); return t.length ? 'Animations set up\n-----------------\n' + [...new Set(t)].join('\n') + '\n\n' : ''; };
 const splitsFor = (docs, lib) => Object.fromEntries(Object.entries(splits).filter(([k]) => own(docs, k) || own(lib, k)).sort());
 const writeFile = (docs, lib, an) => '// LuxFolio favourites, recents, bookmarks and notes. Read or copy this file as you like, but make changes in LuxFolio.\n//\n'
-  + (listText(lib) + animText(an) + notesText(docs)).split('\n').map(l => ('// ' + l).trimEnd()).join('\n') + '\n' + NVAR + '=(' + JSON.stringify({ v: 2, i: nb.i, docs, pf: (folders.s[1] || {}).n || '', fl: folders, sp: splitsFor(docs, lib), lib, hid: hidden, an, ad: animBase || null }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ');\n';
+  + (listText(lib) + animText(an) + notesText(docs)).split(/\r\n|[\r\n\u2028\u2029]/).map(l => ('// ' + l).trimEnd()).join('\n') + '\n' + NVAR + '=(' + JSON.stringify({ v: 2, i: nb.i, docs, pf: (folders.s[1] || {}).n || '', fl: folders, sp: splitsFor(docs, lib), lib, hid: hidden, an, ad: animBase || null }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ');\n';
 const fileFolders = d => d.fl ? tidyFolders(d.fl) : tidyFolders({ at: 1, s: { 1: { n: d.pf } } });   // pf alone is from before there could be several
 function readFileText(text) {
   if (!text.trim()) return null;
@@ -1931,7 +1965,7 @@ $('noteDone').onclick = () => closeNote(true);
 $('noteDel').onclick = () => { const f = noteFor, t = $('noteText').value.trim(); clearTimeout(noteT); noteFor = { ...f, gone: t }; setNote(f.k, f.n, null); syncNotes(!noteAsked); paintNote(); $('noteUndo').focus(); };
 $('noteUndo').onclick = () => { const f = noteFor; setNote(f.k, f.n, f.gone, f.title); syncNotes(false); noteFor = null; openNote(f.n); };
 $('notesDir').onclick = linkNotes;
-$('notesSave').onclick = () => { const all = allNotes(), d = all[storeKey]; if (notesAll || d) download(new Blob(['\ufeff' + notesText(notesAll ? all : { d }).replace(/\n/g, '\r\n')], { type: 'text/plain' }), (notesAll ? 'All LuxFolio' : safeName(docTitle)) + ' notes.txt'); };
+$('notesSave').onclick = () => { const all = allNotes(), d = all[storeKey]; if (notesAll || d) download(new Blob(['\ufeff' + notesText(notesAll ? all : { d }).replace(/\r?\n/g, '\r\n')], { type: 'text/plain' }), (notesAll ? 'All LuxFolio' : safeName(docTitle)) + ' notes.txt'); };
 window.addEventListener('pagehide', flushNote);
 document.addEventListener('visibilitychange', () => { if (document.hidden && listsWait && !shared) syncNotes(false); });
 // ---------- private reading ----------
@@ -2140,11 +2174,12 @@ function updateUI() {
   $('pageCount').textContent = 'of ' + pdf.numPages;
   markThumbs(); markToc(); markNotes(); savePage(+$('pageInput').value);
 }
+let aroundRun = 0;   // only the latest call carries on: flipping quickly does not leave old pages drawing
 function renderAround() {
-  const vis = visibleIdx(); if (!vis.length) return;
+  const vis = visibleIdx(), run = ++aroundRun; if (!vis.length) return;
   const order = [...vis];
   for (let d = 1; d <= 4; d++) { order.push(vis[vis.length - 1] + d, vis[0] - d); }
-  (async () => { for (const i of order) if (book[i]) await renderPage(i); })();
+  (async () => { for (const i of order) { if (run !== aroundRun) return; if (book[i]) await renderPage(i); } })();
 }
 
 // Where an image lands on the canvas (bounding box of drawImage's destination after the current transform).
@@ -2188,13 +2223,15 @@ function curveTable(W, H, side, hard) {
   for (let u = 0; u <= W; u++) { const d = side === 'r' ? u : W - u; v[u] = side === 'r' ? vd[d] : W - vd[d]; s[u] = sd[d]; }
   const inv = x => { let lo = 0, hi = W;   // v rises with u on both sides
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (v[m] < x) lo = m; else hi = m; } return lo; };
-  const T = { v, s, inv, W, H, z0: side === 'r' ? 0 : W - Z, z1: side === 'r' ? Z : W };
+  const T = { v, s, inv, W, H, flat, z0: side === 'r' ? 0 : W - Z, z1: side === 'r' ? Z : W };
+  if (curveCache.size > 40) curveCache.clear();
   curveCache.set(id, T);
   return T;
 }
 // Bend a region of a page (src canvas holds the region, placed at sx,sy on a W×H page).
 function bendRegion(src, sx, sy, T, underlay) {
   const w = src.width, h = src.height, cy = T.H / 2;
+  if (T.flat || sx >= T.z1 || sx + w <= T.z0) return { canvas: src, x: sx, y: sy, w, h };   // nothing here bends
   let u0 = Math.min(T.inv(sx), T.inv(sx + w)), u1 = Math.max(T.inv(sx), T.inv(sx + w)) + 1;
   u0 = Math.max(0, u0 - 1); u1 = Math.min(T.W, u1 + 1);
   if (sx <= 1) u0 = 0;                    // reaches the page edge: carry it right into the fold
@@ -2258,7 +2295,7 @@ async function renderPage(bi, preview) {
       const x1 = c1.getContext('2d'), d1 = x1.drawImage;
       let k1 = 0;
       x1.drawImage = function (...a) { if (liftSet.has(k1++)) return; return d1.apply(this, a); };
-      await page.render({ canvasContext: x1, viewport: vp }).promise;
+      await page.render({ canvasContext: x1, viewport: vp }).promise; if (gen !== renderGen) return;
     }
 
     const T = curveTable(W, H, sideOf(bi), bi === 0 || bi === book.length - 1);
@@ -2278,9 +2315,9 @@ async function renderPage(bi, preview) {
         let k2 = 0;
         x2.drawImage = function (...a) { if (k2++ === m.idx) return d2.apply(this, a); };
         for (const fn of ['fill', 'stroke', 'fillText', 'strokeText', 'fillRect', 'strokeRect']) x2[fn] = () => {};
-        await page.render({ canvasContext: x2, viewport: vp }).promise;
+        await page.render({ canvasContext: x2, viewport: vp }).promise; if (gen !== renderGen) return;
         let rx = Math.floor(m.x * W), ry = Math.floor(m.y * H), rw = Math.ceil(m.w * W), rh = Math.ceil(m.h * H);
-        rw = Math.min(rw, W - rx); rh = Math.min(rh, H - ry);
+        rw = Math.min(rw, W - rx); rh = Math.min(rh, H - ry); if (rw <= 0 || rh <= 0) continue;
         const data = x2.getImageData(rx, ry, rw, rh).data;
         let minX = rw, minY = rh, maxX = -1, maxY = -1;
         for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) if (data[(y * rw + x) * 4 + 3] > 8) {
@@ -2305,7 +2342,7 @@ async function renderPage(bi, preview) {
         if (a.subtype !== 'Link' || !a.rect) continue;
         const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect);
         const lx = T.inv(Math.min(x1, x2)), rx2 = T.inv(Math.max(x1, x2));
-        const target = a.url || a.unsafeUrl ? { url: a.url || a.unsafeUrl } : (a.dest != null ? { dest: a.dest } : null);
+        const web = safeUrl(a.url || a.unsafeUrl), target = web ? { url: web } : a.dest != null && !a.url && !a.unsafeUrl ? { dest: a.dest } : null;
         if (target) links.push({ x: lx / W, y: Math.min(y1, y2) / H, w: (rx2 - lx) / W, h: Math.abs(y2 - y1) / H, target });
       }
     } catch (e) {}
@@ -2461,9 +2498,10 @@ async function openPhoto(n, test) {
 }
 // The next photo, going on to the pages after when these two have no more.
 async function findPhoto(dir) {
-  let at = show.at + dir; if (show.list[at]) return { list: show.list, at };
+  const here = show, doc = pdf; let at = show.at + dir; if (show.list[at]) return { list: show.list, at };
   const step = i => one ? dir : dir > 0 ? (i ? 2 : 1) : (i === 1 ? -1 : -2);
-  for (let i = show.list[0].i + step(show.list[0].i); i >= 0 && i < book.length; i += step(i)) { const list = await spreadPics(i); if (list.length) return { list, at: dir > 0 ? 0 : list.length - 1 }; }
+  for (let i = show.list[0].i + step(show.list[0].i); i >= 0 && i < book.length; i += step(i)) {
+    if (show !== here || pdf !== doc) return null; /* closed, or another PDF opened */ const list = await spreadPics(i); if (list.length) return { list, at: dir > 0 ? 0 : list.length - 1 }; }
   return null;
 }
 async function stepPhoto(dir) {
@@ -2505,7 +2543,7 @@ function goToPdfPage(n) {
   else { flip.turnToPage(bi); settle(); }            // further away: jump straight there
 }
 async function followLink(tg) {
-  if (tg.url) { window.open(tg.url, '_blank', 'noopener'); return; }
+  if (tg.url) { const u = safeUrl(tg.url); if (u) window.open(u, '_blank', 'noopener,noreferrer'); else toast('LuxFolio only opens links to web pages and email'); return; }
   try {
     const n = await destPage(pdf, tg.dest); if (n > 0) goToPdfPage(n);
   } catch (e) { console.error(e); }
@@ -2638,7 +2676,7 @@ function syncPanel() {
         box.querySelectorAll('input').forEach(inp => { if (inp !== document.activeElement) inp.value = (sl.links || [])[+inp.dataset.j] || ''; });
       } else {
       box.dataset.sig = sig;
-      $('slideLinks').innerHTML = names.map((nm, j) => `<div class="row"><span>${j + 1}. ${nm.replace(/[<>&"]/g, '')}</span><input type="number" min="1" max="${pdf.numPages}" data-j="${j}" value="${(sl.links || [])[j] || ''}" style="width:64px" placeholder="—"></div>`).join('');
+      $('slideLinks').innerHTML = names.map((nm, j) => `<div class="row"><span>${j + 1}. ${nm.replace(/[<>&"]/g, '')}</span><input type="number" min="1" max="${pdf.numPages}" data-j="${j}" value="${Math.max(0, Math.round(+(sl.links || [])[j] || 0)) || ''}" style="width:64px" placeholder="—"></div>`).join('');
       $('slideLinks').querySelectorAll('input').forEach(inp => inp.onchange = () => updateVideo(q => {
         const links = (q.slides.links || []).slice(); const v = parseInt(inp.value, 10);
         links[+inp.dataset.j] = v >= 1 && v <= pdf.numPages ? v : null; q.slides = Object.assign({}, q.slides, { links });
@@ -2734,19 +2772,19 @@ async function saveShareable() {
   const videos = {}; let vbytes = 0, lost = 0;
   for (const [k, p] of Object.entries(settings.pics)) {
     if (!p.video) continue;
-    try { let b = await mediaBytes(k, k, vidURLs.get(k)); if (!b) { lost++; continue; } if (p.video.pano) b = await plainJpeg(b); vbytes += b.size; videos[k] = await blobToDataURL(b); } catch (e) { console.error(e); }
+    try { let b = await mediaBytes(k, k, vidURLs.get(k)); if (b && p.video.pano) b = await plainJpeg(b); if (!b) { lost++; continue; } vbytes += b.size; videos[k] = await blobToDataURL(b); } catch (e) { console.error(e); lost++; }
   }
   const slides = {};
   for (const [k, p] of Object.entries(settings.pics)) {
     if (!p.slides) continue;
     try { const urls = await slideImageURLs(k, p.slides.count); slides[k] = [];
-      for (let i = 0; i < p.slides.count; i++) { const b = await mediaBytes(k, k + '#s' + i, urls[i]); if (!b) { lost++; continue; } vbytes += b.size; slides[k].push(await blobToDataURL(b)); } } catch (e) { console.error(e); }
+      for (let i = 0; i < p.slides.count; i++) { let b = await mediaBytes(k, k + '#s' + i, urls[i]); if (b) b = await plainJpeg(b); if (!b) { lost++; continue; } vbytes += b.size; slides[k].push(await blobToDataURL(b)); } } catch (e) { console.error(e); lost++; }
   }
   if (Object.keys(videos).length || Object.keys(slides).length) toast('Adding videos, panoramas and slideshow images, ' + (vbytes / 1048576).toFixed(1) + ' MB…');
   // Only what a reader needs: no file names, no history, no searches, no reading position.
   const clean = JSON.parse(JSON.stringify(settings));
   delete clean.at; for (const p of Object.values(clean.pics)) { if (p.video) { p.video.name = p.video.pano ? 'Panorama' : 'Video'; delete p.video.v; } if (p.slides) { delete p.slides.names; delete p.slides.v; } }
-  if (lost && !confirm(lost + (lost === 1 ? ' video or slideshow picture' : ' videos or slideshow pictures') + ' could not be found, so the copy would be without ' + (lost === 1 ? 'it' : 'them') + '. Choosing your LuxFolio folder in Settings may bring ' + (lost === 1 ? 'it' : 'them') + ' back. Make the copy anyway?')) return;
+  if (lost && !confirm(lost + (lost === 1 ? ' video or slideshow picture' : ' videos or slideshow pictures') + ' could not be found or read, so the copy would be without ' + (lost === 1 ? 'it' : 'them') + '. Choosing your LuxFolio folder in Settings may bring ' + (lost === 1 ? 'it' : 'them') + ' back. Make the copy anyway?')) return;
   const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, cloth, backing, pages: pageMode, photo: photoOn, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, split, videos, slides, pdf: toB64(pdfBytes) };
   const tag = '<script id="embedded" type="application/json">' + JSON.stringify(data).replace(/</g, '\\u003c') + '<\/script>\n';
   const close = '</' + 'body>', pos = SOURCE.lastIndexOf(close);
@@ -2905,12 +2943,13 @@ $('openBtn').onclick = () => showLibrary(!document.body.classList.contains('libr
 // Close the PDF and go back to the opening screen. Its place, look and notes are kept as usual.
 function closeDoc() {
   if (!pdf || shared) return; $('closeBtn').blur();
-  if (show) closePhoto(); if (editMode) toggleEdit(true); if (!$('menu').hidden) showMenu(false);
+  openGen++; toneRun++; sharpRun++; clearTimeout(sharpT); aroundRun++;
+  if (show) closePhoto(); if (editMode) { leaveEdit(false); syncPanel(); } if (!$('menu').hidden) showMenu(false);
   closeNote(); setAuto(false); showZoom(false); resetFind(); book.forEach(stopVideos); forgetVideoURLs();
-  try { if (flip) flip.destroy(); } catch (e) {} flip = null; book = []; boardsNow = null; renderGen++; $('bookWrap').innerHTML = '';
+  book.forEach(P => clearTimeout(P.settleT)); try { if (flip) flip.destroy(); } catch (e) {} flip = null; book = []; boardsNow = null; renderGen++; $('bookWrap').innerHTML = '';
   const old = pdf; pdf = null; try { old.destroy(); } catch (e) {} try { if (old.raw) old.raw.destroy(); } catch (e) {}
   pdfBytes = null; docHandle = null; storeKey = ''; docTitle = ''; fileName = ''; split = 0; wide = false; selected = null; settings = defaults();
-  thumbPdf = null; thumbKey = ''; if (thumbWatch) thumbWatch.disconnect(); $('thumbList').innerHTML = ''; $('tocList').innerHTML = ''; $('docMeta').textContent = '';
+  thumbPdf = null; thumbKey = ''; thumbCanvas = new Map(); thumbQueue = []; if (thumbWatch) thumbWatch.disconnect(); $('thumbList').innerHTML = ''; $('tocList').innerHTML = ''; $('docMeta').textContent = '';
   docPriv = false; document.body.classList.remove('private', 'loaded', 'hardback', 'one'); $('privTag').hidden = true; $('title').textContent = 'LuxFolio Viewer'; setTitle('LuxFolio Viewer');
   $('backdrop').replaceChildren(); tone = null; setBinding(defLook.b, false); setCloth(defLook.c, false); setBacking(defLook.g, false); setPages('a', false);
   showLibrary(false); showRecents(); saySplit(); paintPick();
@@ -3027,7 +3066,8 @@ $('saveSetBtn').onclick = () => download(new Blob([JSON.stringify(settings, null
 $('loadSetBtn').onclick = () => $('settingsInput').click();
 $('settingsInput').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  try { settings = Object.assign(defaults(), JSON.parse(await f.text())); save(); $('animOn').checked = settings.enabled; syncPanel(); rerender(null, true); toast('Settings loaded'); }
+  try { const d = JSON.parse(await f.text()), t = tidyAnim({ 'fbanim:x.pdf:1': Object.assign({}, d, { pics: d && typeof d.pics === 'object' && d.pics ? d.pics : {} }) })['fbanim:x.pdf:1']; if (!t) throw new Error('not settings');
+    delete t.at; settings = Object.assign(defaults(), t); save(); $('animOn').checked = settings.enabled; syncPanel(); rerender(null, true); toast('Settings loaded'); }
   catch (err) { toast('That file is not a settings file'); }
 };
 function selKey() { return selected ? key(selected.n, selected.idx) : null; }
@@ -3114,7 +3154,7 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape' && !$('note').hidden) { closeNote(true); return; }
   if (e.key === 'Escape' && !$('menu').hidden) { showMenu(false); return; }
-  if (lib) { if (e.key === 'Escape') showLibrary(false); return; }
+  if (lib) { if (e.key === 'Escape') { if (!$('libHide').hidden) hideAsk(''); else showLibrary(false); } return; }
   if (e.key === 'Escape' && editMode && !zooming && !document.fullscreenElement) { if (ae && $('panel').contains(ae)) ae.blur(); toggleEdit(true); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && flip) { e.preventDefault(); if (side === 'find') { $('findBox').focus(); $('findBox').select(); } else showSide('find'); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;   // leave the browser's own shortcuts alone
