@@ -250,6 +250,12 @@
     border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; font-size: 16px; pointer-events: auto; z-index: 7; }
   .vbtn:hover:not(:disabled) { background: rgba(0,0,0,.75); }
   /* clickable links from the PDF (index entries, buttons, web links) */
+  #fsBtn .fout, body.full #fsBtn .fin { display: none; } body.full #fsBtn .fout { display: inline; }
+  body.full #fsBtn { background: var(--soft); }
+  #fsExit { position: fixed; z-index: 800; top: 72px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 9px;
+    min-height: 44px; padding: 0 18px; border-radius: 22px; border: 1px solid rgba(255,255,255,.18); background: rgba(20,17,15,.72); color: #efe6dc;
+    font: 600 14px/1 inherit; box-shadow: 0 6px 22px rgba(0,0,0,.35); opacity: .78; transition: opacity .2s; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  #fsExit:hover, #fsExit:focus-visible { opacity: 1; } #fsExit[hidden] { display: none; }
   #photo { position: fixed; inset: 0; z-index: 900; background: #0b0a09; color: #efe6dc; touch-action: none; user-select: none; -webkit-user-select: none; animation: phin .22s ease-out; } #photo[hidden] { display: none; } @keyframes phin { from { opacity: 0; } }
   #photoBox { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; } #photoBox > * { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; display: block; animation: phin .28s ease-out; }
   #photo button { position: absolute; width: 52px; height: 52px; padding: 0; justify-content: center; border-radius: 50%; background: rgba(20,17,15,.72); color: #efe6dc; transition: opacity .35s; } #photo button:hover:not(:disabled) { background: #000; } #photo button:disabled { opacity: .25; }
@@ -451,7 +457,7 @@
   <button id="closeBtn" title="Close this PDF" aria-label="Close this PDF"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 </header>
 
-<div id="main">
+<div id="main"><button id="fsExit" hidden title="Leave full screen (Esc)"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 2.5v4h-4M15.5 6.5h-4v-4M11.5 15.5v-4h4M2.5 11.5h4v4"/></svg><span>Exit full screen</span></button>
 <aside id="thumbs" aria-label="Contents and thumbnails">
   <div class="head"><span id="sideTitle">Thumbnails</span> <button id="thumbsClose" title="Close" aria-label="Close sidebar">×</button></div>
   <div id="thumbList"></div>
@@ -575,7 +581,7 @@
     <button id="zoomBtn" title="Zoom in (Z)" aria-label="Zoom" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.6" cy="7.6" r="5.4"/><path d="M11.7 11.7 16.5 16.5"/><path d="M5.4 7.6h4.4M7.6 5.4v4.4"/></svg></button>
     <button id="autoBtn" title="Turn the pages automatically (P)" aria-label="Auto-play" aria-pressed="false">▶<span class="w">Auto-play</span></button>
     <button id="soundBtn" title="Page-turn sound" aria-label="Page-turn sound">🔊</button>
-    <button id="fsBtn" title="Full screen (F)" aria-label="Full screen"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5v-4h4M11.5 2.5h4v4M15.5 11.5v4h-4M6.5 15.5h-4v-4"/></svg></button>
+    <button id="fsBtn" title="Full screen (F)" aria-label="Full screen" aria-pressed="false"><span class="fin"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5v-4h4M11.5 2.5h4v4M15.5 11.5v4h-4M6.5 15.5h-4v-4"/></svg></span><span class="fout"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 2.5v4h-4M15.5 6.5h-4v-4M11.5 15.5v-4h4M2.5 11.5h4v4"/></svg></span></button>
     <button id="pagesBtn" aria-label="Pages on screen" data-p="a"><span class="pa"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="3" width="11" height="18" rx="2"/><path d="M2.6 10.5a9.6 9.6 0 0 1 2.2-4.6M21.4 13.5a9.6 9.6 0 0 1-2.2 4.6"/><path d="M2.2 6.6 4.8 5.9l.6 2.6M21.8 17.4l-2.6.7-.6-2.6"/></svg></span><span class="p1"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="1.4"/><path d="M9 8h6M9 11.5h6M9 15h4"/></svg></span><span class="p2"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.2C10 4.8 6.6 4.3 2.5 4.8v13.6c4.1-.5 7.5 0 9.5 1.4 2-1.4 5.4-1.9 9.5-1.4V4.8c-4.1-.5-7.5 0-9.5 1.4zM12 6.2v13.6"/></svg></span></button>
   </div>
   <div class="grp"><button id="menuBtn" title="Settings" aria-label="Settings" aria-haspopup="true" aria-expanded="false">⚙<span class="w">Settings</span></button></div>
@@ -624,7 +630,7 @@
     <label class="opt"><input type="checkbox" id="rememberOn"> <span>Remember recent magazines and my place<br><small style="color:var(--muted)">Turning this off clears them too. Favourites and notes stay.</small></span></label>
     <button id="clearBtn" class="wide">🧹 Clear saved details…</button>
   </div>
-  <div class="hint" style="text-align:center;margin-top:14px">LuxFolio Viewer 1.19.0</div>
+  <div class="hint" style="text-align:center;margin-top:14px">LuxFolio Viewer 1.19.1</div>
 </div>
 <dialog id="clearDlg" aria-labelledby="clearHd">
   <h3 id="clearHd">Clear saved details</h3>
@@ -1278,10 +1284,10 @@ function renumber(k, from, to) {
 // The bar keeps its shape: the layout buttons and the size slider stay put, and go dim where they have nothing to do.
 function saySplit() {
   const body = document.body.classList, shelf = !body.contains('loaded') || body.contains('library'), can = wide && !shared && !shelf, sizes = shelf && !$('recents').hidden;
-  $('splitGrp').classList.toggle('off', !can); $('splitGrp').title = can || shelf ? '' : 'For PDFs with two-page spreads';
+  $('splitGrp').hidden = !can; $('splitGrp').classList.toggle('off', !can);
   for (const b of $('splitGrp').children) { const on = can && +b.dataset.split === split; if (!can && b === document.activeElement) b.blur(); b.disabled = !can; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
   for (const el of READING()) { if (shelf && el.contains(document.activeElement)) document.activeElement.blur(); el.classList.toggle('off', shelf); el.inert = shelf; }   // these are about the open page, not the lists
-  $('sizeGrp').hidden = !body.contains('loaded') && !sizes; $('sizeGrp').classList.toggle('off', !sizes); if (!sizes && $('coverSize') === document.activeElement) $('coverSize').blur(); $('coverSize').disabled = !sizes;
+  $('sizeGrp').hidden = !sizes; $('sizeGrp').classList.toggle('off', !sizes); if (!sizes && $('coverSize') === document.activeElement) $('coverSize').blur(); $('coverSize').disabled = !sizes;
 }
 const READING = () => [...['tocBtn', 'btnFront', 'favBtn'].map(i => $(i).parentNode), $('zoomBtn'), $('autoBtn'), $('soundBtn'), $('pagesBtn')];
 let splitWant = null;
@@ -3840,7 +3846,20 @@ $('stage').addEventListener('pointermove', e => {
 for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { pan = null; $('stage').classList.remove('panning'); }, true);
 $('stage').addEventListener('click', e => { if (panned) { panned = false; e.stopPropagation(); e.preventDefault(); } }, true);   // a drag is not a click on a link
 $('stage').addEventListener('dragstart', e => e.preventDefault());
-$('fsBtn').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+// Full screen. The button changes to show it is on, and while it is on a second way out sits near the top of the
+// screen, clear of the bottom edge, where a touch screen can miss a tap.
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function leaveFull() { const x = document.exitFullscreen || document.webkitExitFullscreen; if (x) try { Promise.resolve(x.call(document)).catch(() => {}); } catch (e) {} }
+function enterFull() { const el = document.documentElement, r = el.requestFullscreen || el.webkitRequestFullscreen; if (r) try { Promise.resolve(r.call(el)).catch(() => {}); } catch (e) {} }
+function paintFull() {
+  const on = isFull(), b = $('fsBtn'); document.body.classList.toggle('full', on);
+  b.title = on ? 'Leave full screen (F or Esc)' : 'Full screen (F)'; b.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); b.setAttribute('aria-pressed', on);
+  $('fsExit').hidden = !on || (shFull && !!show);   // a picture shown full screen has its own ✕
+}
+$('fsBtn').onclick = () => isFull() ? leaveFull() : enterFull();
+$('fsExit').onclick = e => { e.stopPropagation(); leaveFull(); };
+for (const ev of ['mousedown', 'touchstart', 'pointerdown']) $('fsExit').addEventListener(ev, e => e.stopPropagation());
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, paintFull);
 $('selEffect').onchange = e => setPic('effect', e.target.value);
 $('selDelay').onchange = e => setPic('delay', Math.max(0, +e.target.value || 0));
 $('defEffect').onchange = e => { settings.effect = e.target.value; save(); rerender(null, true); };

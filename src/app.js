@@ -569,10 +569,10 @@ function renumber(k, from, to) {
 // The bar keeps its shape: the layout buttons and the size slider stay put, and go dim where they have nothing to do.
 function saySplit() {
   const body = document.body.classList, shelf = !body.contains('loaded') || body.contains('library'), can = wide && !shared && !shelf, sizes = shelf && !$('recents').hidden;
-  $('splitGrp').classList.toggle('off', !can); $('splitGrp').title = can || shelf ? '' : 'For PDFs with two-page spreads';
+  $('splitGrp').hidden = !can; $('splitGrp').classList.toggle('off', !can);
   for (const b of $('splitGrp').children) { const on = can && +b.dataset.split === split; if (!can && b === document.activeElement) b.blur(); b.disabled = !can; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
   for (const el of READING()) { if (shelf && el.contains(document.activeElement)) document.activeElement.blur(); el.classList.toggle('off', shelf); el.inert = shelf; }   // these are about the open page, not the lists
-  $('sizeGrp').hidden = !body.contains('loaded') && !sizes; $('sizeGrp').classList.toggle('off', !sizes); if (!sizes && $('coverSize') === document.activeElement) $('coverSize').blur(); $('coverSize').disabled = !sizes;
+  $('sizeGrp').hidden = !sizes; $('sizeGrp').classList.toggle('off', !sizes); if (!sizes && $('coverSize') === document.activeElement) $('coverSize').blur(); $('coverSize').disabled = !sizes;
 }
 const READING = () => [...['tocBtn', 'btnFront', 'favBtn'].map(i => $(i).parentNode), $('zoomBtn'), $('autoBtn'), $('soundBtn'), $('pagesBtn')];
 let splitWant = null;
@@ -3131,7 +3131,20 @@ $('stage').addEventListener('pointermove', e => {
 for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { pan = null; $('stage').classList.remove('panning'); }, true);
 $('stage').addEventListener('click', e => { if (panned) { panned = false; e.stopPropagation(); e.preventDefault(); } }, true);   // a drag is not a click on a link
 $('stage').addEventListener('dragstart', e => e.preventDefault());
-$('fsBtn').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+// Full screen. The button changes to show it is on, and while it is on a second way out sits near the top of the
+// screen, clear of the bottom edge, where a touch screen can miss a tap.
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function leaveFull() { const x = document.exitFullscreen || document.webkitExitFullscreen; if (x) try { Promise.resolve(x.call(document)).catch(() => {}); } catch (e) {} }
+function enterFull() { const el = document.documentElement, r = el.requestFullscreen || el.webkitRequestFullscreen; if (r) try { Promise.resolve(r.call(el)).catch(() => {}); } catch (e) {} }
+function paintFull() {
+  const on = isFull(), b = $('fsBtn'); document.body.classList.toggle('full', on);
+  b.title = on ? 'Leave full screen (F or Esc)' : 'Full screen (F)'; b.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); b.setAttribute('aria-pressed', on);
+  $('fsExit').hidden = !on || (shFull && !!show);   // a picture shown full screen has its own ✕
+}
+$('fsBtn').onclick = () => isFull() ? leaveFull() : enterFull();
+$('fsExit').onclick = e => { e.stopPropagation(); leaveFull(); };
+for (const ev of ['mousedown', 'touchstart', 'pointerdown']) $('fsExit').addEventListener(ev, e => e.stopPropagation());
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, paintFull);
 $('selEffect').onchange = e => setPic('effect', e.target.value);
 $('selDelay').onchange = e => setPic('delay', Math.max(0, +e.target.value || 0));
 $('defEffect').onchange = e => { settings.effect = e.target.value; save(); rerender(null, true); };

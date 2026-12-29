@@ -242,6 +242,12 @@
     border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; font-size: 16px; pointer-events: auto; z-index: 7; }
   .vbtn:hover:not(:disabled) { background: rgba(0,0,0,.75); }
   /* clickable links from the PDF (index entries, buttons, web links) */
+  #fsBtn .fout, body.full #fsBtn .fin { display: none; } body.full #fsBtn .fout { display: inline; }
+  body.full #fsBtn { background: var(--soft); }
+  #fsExit { position: fixed; z-index: 800; top: 72px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 9px;
+    min-height: 44px; padding: 0 18px; border-radius: 22px; border: 1px solid rgba(255,255,255,.18); background: rgba(20,17,15,.72); color: #efe6dc;
+    font: 600 14px/1 inherit; box-shadow: 0 6px 22px rgba(0,0,0,.35); opacity: .78; transition: opacity .2s; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  #fsExit:hover, #fsExit:focus-visible { opacity: 1; } #fsExit[hidden] { display: none; }
   #photo { position: fixed; inset: 0; z-index: 900; background: #0b0a09; color: #efe6dc; touch-action: none; user-select: none; -webkit-user-select: none; animation: phin .22s ease-out; } #photo[hidden] { display: none; } @keyframes phin { from { opacity: 0; } }
   #photoBox { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; } #photoBox > * { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; display: block; animation: phin .28s ease-out; }
   #photo button { position: absolute; width: 52px; height: 52px; padding: 0; justify-content: center; border-radius: 50%; background: rgba(20,17,15,.72); color: #efe6dc; transition: opacity .35s; } #photo button:hover:not(:disabled) { background: #000; } #photo button:disabled { opacity: .25; }

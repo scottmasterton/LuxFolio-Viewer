@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.19.1 – 29 December 2026
+
+- Full screen is clearer: the full-screen button changes to an "exit" picture while it is on, and an "Exit full screen" button sits near the top of the screen, away from the bottom edge where a touch screen can miss a tap
+- The two-page spread buttons only show when the open PDF has spreads, and the Size slider only where it can be used, leaving more room on the bar, especially with the screen upright
+
 ## 1.19.0 – 28 December 2026
 
 - Star ratings, one to five, like Lightroom. Rate a PDF from the stars beside its name while reading, or under its cover in the Library and Recent. Keys 1 to 5 rate it and 0 clears it
