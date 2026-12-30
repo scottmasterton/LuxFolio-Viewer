@@ -168,8 +168,9 @@
   <label class="opt" title="Click a photo on a page and it fills the screen. Elsewhere on the page, a click still turns it."><input type="checkbox" id="photoOn" checked> Click a photo to fill the screen</label>
   <div class="edit-only">
     <h4>Recent list</h4>
-    <div class="row"><label for="recN">Show</label><span><input type="number" id="recN" min="1" max="60" step="1" style="width:58px"> PDFs</span></div>
-    <label class="opt"><input type="checkbox" id="recFill"> <span>Fill the screen<br><small style="color:var(--muted)">Shows as many as fit. LuxFolio remembers your last 60, even when fewer are showing.</small></span></label>
+    <div class="row"><label for="recN">Show</label><span><input type="number" id="recN" min="1" max="200" step="1" style="width:58px"> PDFs</span></div>
+    <label class="opt"><input type="checkbox" id="allLists"> <span>Also show those from my other computers<br><small style="color:var(--muted)">Otherwise Recent and Favourites only show PDFs in this computer's Library, or opened on it.</small></span></label>
+    <label class="opt"><input type="checkbox" id="recFill"> <span>Fill the screen<br><small style="color:var(--muted)">Shows as many as fit. LuxFolio remembers your last 200, even when fewer are showing.</small></span></label>
   </div>
   <h4>Auto-play</h4>
   <div class="row"><span>Turn the page every</span><span><input type="number" id="autoEvery" min="2" max="120" step="1" style="width:58px" aria-label="Seconds per page"> seconds</span></div>

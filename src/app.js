@@ -834,7 +834,7 @@ function drawHits(P, bi) {
 
 // ---------- history: recent magazines and the page reached, and favourites ----------
 // Kept in this browser and, if you choose, in the LuxFolio file. Never recorded by a shareable copy, and never written into one.
-const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'rateF', 'hidden', 'folders', 'shut', 'inside', 'libIn', 'animDef', 'cloth', 'backing', 'recN', 'recFill', 'photo', 'nlabel', 'nsaved'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'rateF', 'hidden', 'folders', 'shut', 'inside', 'libIn', 'animDef', 'cloth', 'backing', 'recN', 'recFill', 'photo', 'nlabel', 'nsaved', 'allLists'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
 const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
 let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
@@ -870,7 +870,7 @@ async function putRec(prefix, rec) {
 }
 async function addRecent(k, name, handle) {
   if (shared || docPriv || !(recording() || favKeys.has(k))) return;
-  const rec = await describeDoc(k, name, handle); if (!rec) return;
+  const rec = await describeDoc(k, name, handle); if (!rec) return; markHere(k);
   try {
     const fav = await idbDo('readonly', s => s.get(FAV + k)), old = await idbDo('readonly', s => s.get(RECENT + k));
     if (!rec.handle) { rec.handle = (old && old.handle) || (fav && fav.handle) || null; rec.path = (old && old.path) || (fav && fav.path) || ''; }
@@ -894,7 +894,7 @@ function markFav() {
 // Favourites stay until their star is taken off or they are cleared, whatever happens to the history.
 async function setFav(rec, on) {
   if (shared) return;
-  if (on) { favKeys.add(rec.key); await putRec(FAV, { ...rec, page: undefined, when: rec.favWhen || Date.now() }); if (rec.page > 1 && remember) { const p = positions(); if (!p[rec.key]) { p[rec.key] = { n: rec.page, t: Date.now() }; writePositions(p); } } }
+  if (on) { favKeys.add(rec.key); markHere(rec.key); await putRec(FAV, { ...rec, page: undefined, when: rec.favWhen || Date.now() }); if (rec.page > 1 && remember) { const p = positions(); if (!p[rec.key]) { p[rec.key] = { n: rec.page, t: Date.now() }; writePositions(p); } } }
   else {
     favKeys.delete(rec.key); rec.page = savedPage(rec.key); await idbDo('readwrite', s => s.delete(FAV + rec.key));
     if (!await idbDo('readonly', s => s.get(RECENT + rec.key))) forgetPage(rec.key);   // nothing else is remembering it
@@ -911,7 +911,7 @@ async function toggleDocFav() {
     toast(on ? 'Added to favourites' : 'Removed from favourites');
   } catch (e) { console.error(e); favKeys[on ? 'delete' : 'add'](k); markFav(); toast('Could not change your favourites'); }
 }
-const RECMAX = 60;   // how many are remembered; how many are shown is up to you, on each computer
+const RECMAX = 200;   // how many are remembered; how many are shown is up to you, on each computer
 let recN = Math.max(1, Math.min(RECMAX, Math.round(+pref('recN', 9)) || 9)), recFill = pref('recFill', '0') === '1', fitT = 0;
 function fitRecents() {
   const box = $('recentList'), cards = [...box.querySelectorAll('.rcard')]; if (!cards.length || listTab !== 'recent' || !box.checkVisibility()) return;
@@ -926,6 +926,21 @@ function fitRecents() {
 const fitSoon = () => { clearTimeout(fitT); fitT = setTimeout(fitRecents, 60); };
 let listTab = 'recent';   // always opens on Recent
 if (!shared) try { localStorage.removeItem('fbanim:list'); } catch (e) {}
+// Several computers share one LuxFolio file, but each may have different PDFs. Recent and Favourites show the ones this
+// computer has: in its Library, or opened here (which leaves a link to the file). The rest stay in the file, out of sight.
+let allLists = pref('allLists', '0') === '1', hereKeys = null;
+async function findHere(recs) {
+  const s = new Set(lib.items.map(x => x.key));
+  try { const l = await idbDo('readonly', st => st.get(LIST)); if (l && Array.isArray(l.items)) for (const x of l.items) s.add(x.key); } catch (e) {}
+  for (const r of recs) if (r.handle) s.add(r.key);
+  for (const k of hereList()) s.add(k);
+  if (storeKey) s.add(storeKey);
+  return s;
+}
+const isHere = k => allLists || !hereKeys || hereKeys.has(k);
+// The PDFs opened on this computer, in case the browser kept no link to the file. Cleared with the viewing history.
+const HERE = 'fbanim:here', hereList = () => { try { const a = JSON.parse(localStorage.getItem(HERE)); return Array.isArray(a) ? a.filter(x => typeof x === 'string') : []; } catch (e) { return []; } };
+function markHere(k) { if (!k || shared || docPriv) return; const a = hereList().filter(x => x !== k); a.unshift(k); try { localStorage.setItem(HERE, JSON.stringify(a.slice(0, 400))); } catch (e) {} if (hereKeys) hereKeys.add(k); }
 async function showRecents() {
   if (shared) return;
   const box = $('recentList'); let all = [], favs = [];
@@ -933,6 +948,7 @@ async function showRecents() {
   favKeys = new Set(favs.map(f => f.key)); markFav();
   all.sort((a, b) => b.when - a.when); favs.sort((a, b) => b.when - a.when);
   const gone = all.splice(RECMAX).map(x => x.key); for (const k of gone) await idbDo('readwrite', s => s.delete(RECENT + k)).catch(() => {}); if (gone.length) dropSplits(gone, favKeys);
+  hereKeys = await findHere([...all, ...favs]); if (!allLists) { all = all.filter(x => hereKeys.has(x.key)); favs = favs.filter(x => hereKeys.has(x.key)); }
   $('recents').hidden = !all.length && !favs.length && !dirIds().length; noHandle = [...all, ...favs].some(x => !x.handle); showFix();
   const inLib = listTab === 'lib' && !$('recents').hidden, inFav = listTab === 'fav', list = inFav ? favs : all;
   $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('hd', !$('recents').hidden); $('drop').classList.toggle('lib', inLib); $('libPane').hidden = !inLib; $('findWrap').hidden = !dirIds().length; sayReading(); libTab(); sizeSlider(inLib); saySplit();
@@ -1132,6 +1148,7 @@ async function clearHistory(everything) {
   const keep = new Set(everything ? [] : (await idbDo('readonly', s => s.getAllKeys(rangeOf(FAV)))).map(k => k.slice(FAV.length)));
   const p = positions(); for (const k of Object.keys(p)) if (!keep.has(k)) delete p[k];
   writePositions(p);
+  try { const a = hereList().filter(k => keep.has(k)); a.length ? localStorage.setItem(HERE, JSON.stringify(a)) : localStorage.removeItem(HERE); } catch (e) {}
   await idbDo('readwrite', s => s.delete(recentRange())); dropSplits(Object.keys(splits), new Set(keep));
   resetFind(); book.forEach(drawHits); await showRecents();
 }
@@ -1144,7 +1161,7 @@ async function clearFavourites() {
   writePositions(p); dropSplits(favs, recent); await showRecents();
 }
 async function clearWork() {
-  for (const k of Object.keys(localStorage)) if (k.startsWith('fbanim:') && k !== POS && k !== NOTES && k !== SPL && !PREFS.includes(k)) localStorage.removeItem(k);
+  for (const k of Object.keys(localStorage)) if (k.startsWith('fbanim:') && k !== POS && k !== NOTES && k !== SPL && k !== HERE && !PREFS.includes(k)) localStorage.removeItem(k);
   const keys = await idbDo('readonly', s => s.getAllKeys());
   for (const k of keys) if (!String(k).startsWith(RECENT) && !String(k).startsWith(FAV) && k !== NDIR && !String(k).startsWith(LDIR) && k !== GKEY && !String(k).startsWith(COV) && !String(k).startsWith(TXT) && !String(k).startsWith(SNP) && k !== LIST) await idbDo('readwrite', s => s.delete(k));
 }
@@ -1204,7 +1221,7 @@ async function scanLib(run, ids, quiet) {
   const sig = l => l.map(x => x.path + '|' + x.key).sort().join('\n'), done = [...new Set([...lib.done, ...ids.filter(i => !gone.includes(i))])].filter(i => dirs[i]).sort(), same = lib.done.join() === done.join() && sig(lib.items) === sig(found);
   lib = { items: found, seen, done }; const wasGone = libGone.join(); libAt = now; libSay = ''; libGone = gone; libGot = ids.join();
   if (/\//.test(libDir) && !found.some(x => inDir(upOf(x.path), libDir))) libDir = '';
-  if (!same) { keepLib(); for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))) if (!own(seen, k.slice(COV.length))) await idbDo('readwrite', s => s.delete(k)); await dropText(k => !own(seen, k)); }
+  if (!same) { if (!allLists) showRecents(); keepLib(); for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))) if (!own(seen, k.slice(COV.length))) await idbDo('readwrite', s => s.delete(k)); await dropText(k => !own(seen, k)); }
   if (run === libRun && !(quiet && same && wasGone === gone.join())) { const at = $('drop').scrollTop; drawLib(); $('drop').scrollTop = at; }
 }
 // Files may have come or gone while another window was in front.
@@ -2024,7 +2041,7 @@ function listNotes() {
   const all = allNotes(), box = $('notesList'), top = box.scrollTop; box.innerHTML = '';
   for (const [id, on] of [['ntThis', !notesAll], ['ntAll', notesAll]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
   const newest = d => Math.max(...Object.values(d.pages).map(q => q.at)), here = docNotes();
-  const docs = notesAll ? Object.entries(all).sort((a, b) => newest(b[1]) - newest(a[1])) : Object.keys(here).length ? [[storeKey, all[storeKey]]] : [];
+  const docs = notesAll ? Object.entries(all).filter(([k]) => isHere(k)).sort((a, b) => newest(b[1]) - newest(a[1])) : Object.keys(here).length ? [[storeKey, all[storeKey]]] : [];
   $('ntAll').textContent = 'All notes' + (countNotes() ? ' (' + countNotes() + ')' : '');
   if (!docs.length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = (notesAll ? 'No notes yet.' : 'Nothing marked in this PDF yet.') + ' Click the ribbon in the toolbar, or press B, to bookmark a page and add a note.'; box.appendChild(d); }
   for (const [k, d] of docs) {
@@ -3172,6 +3189,7 @@ $('zoomBtn').onclick = () => showZoom(!zooming);
 $('recN').value = recN; $('recFill').checked = recFill; $('recN').disabled = recFill;
 $('recN').oninput = e => { const v = Math.round(+e.target.value); if (!(v >= 1)) return; recN = Math.min(RECMAX, v); setPref('recN', recN); fitRecents(); };
 $('recN').onchange = e => { e.target.value = recN; };
+$('allLists').checked = allLists; $('allLists').onchange = e => { allLists = e.target.checked; setPref('allLists', allLists ? '1' : '0'); showRecents(); showNotes(); };
 $('recFill').onchange = e => { recFill = e.target.checked; setPref('recFill', recFill ? '1' : '0'); $('recN').disabled = recFill; fitRecents(); };
 new ResizeObserver(fitSoon).observe($('drop'));
 $('photoOn').checked = photoOn; $('photoOn').onchange = e => setPhotoOn(e.target.checked);

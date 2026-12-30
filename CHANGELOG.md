@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.21.0 – 30 December 2026
+
+- Recent and Favourites on each computer only show the PDFs that computer has: those in its Library, or opened on it. A PDF in the Library on two computers shows on both, with its place, heart and stars. The rest are still kept in the LuxFolio file, just not shown
+- New tick box in Settings, "Also show those from my other computers", to see everything
+- "All notes" follows the same rule
+- LuxFolio now remembers the last 200 recent PDFs instead of 60, so three computers sharing one list don't push each other's off it
+- Clear history also forgets which PDFs were opened on this computer
+
 ## 1.20.0 – 30 December 2026
 
 - Coming back to LuxFolio reads the LuxFolio file again, so notes, hearts and stars added on another computer appear in a PDF that is already open
