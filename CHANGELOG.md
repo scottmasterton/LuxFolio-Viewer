@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.21.3 – 30 December 2026
+
+Tidy-ups from a third code review.
+
+- Clearing only "Viewer preferences" no longer needs the LuxFolio file, or deletes its backups, unless a default animation is set (the only preference still kept in the file)
+- Hiding a folder or renaming a Library folder no longer saves to the shared file, as both now belong to each computer
+- Photos shown full screen use the same full-screen handling as the rest of LuxFolio
+- The clear window mentions ratings; THIRD-PARTY-NOTICES describes the two small changes made to PDF.js's worker
+
 ## 1.21.2 – 30 December 2026
 
 Fixes from a second code review.

@@ -1,6 +1,6 @@
 # Third-party software
 
-LuxFolio Viewer includes these libraries, unmodified apart from PDF.js being turned from a module into an ordinary script when it is built. All of them are built into `dist/LuxFolio Viewer.html` and into every shareable copy it saves.
+LuxFolio Viewer includes these libraries, unmodified apart from two changes to PDF.js when it is built: it is turned from a module into an ordinary script, and two small functions in its worker (`fetchSync` and `IccColorSpace.setOptions`) are changed so that its colour-management files, built in, are found without downloading anything. All of them are built into `dist/LuxFolio Viewer.html` and into every shareable copy it saves.
 
 ## PDF.js 6.5.438 (legacy build)
 

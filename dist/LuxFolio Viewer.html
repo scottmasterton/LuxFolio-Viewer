@@ -633,7 +633,7 @@
     <label class="opt"><input type="checkbox" id="rememberOn"> <span>Remember recent magazines and my place<br><small style="color:var(--muted)">Turning this off clears them too. Favourites and notes stay.</small></span></label>
     <button id="clearBtn" class="wide">🧹 Clear saved details…</button>
   </div>
-  <div class="hint" style="text-align:center;margin-top:14px">LuxFolio Viewer 1.21.2</div>
+  <div class="hint" style="text-align:center;margin-top:14px">LuxFolio Viewer 1.21.3</div>
 </div>
 <dialog id="clearDlg" aria-labelledby="clearHd">
   <h3 id="clearHd">Clear saved details</h3>
@@ -1845,7 +1845,7 @@ function drawDirs() {
     const r = document.createElement('div'), i = document.createElement('input'), s = document.createElement('small'), b = document.createElement('div'), ch = document.createElement('button'), rm = document.createElement('button'), real = dirs[id] ? dirs[id].name : folders.s[id].n;
     r.className = 'drow'; b.className = 'db'; i.value = rawName(id); i.maxLength = 40; i.setAttribute('list', 'dirNames'); i.setAttribute('aria-label', 'What to call the folder ' + real); i.title = 'What to call it in LuxFolio'; i.spellcheck = false;
     i.onfocus = () => i.select(); i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') i.blur(); };
-    i.onchange = () => { const v = i.value.trim(); setFolder(id, real, v === real ? '' : v); listsChanged(); syncNotes(false); setTimeout(drawDirs); if (listTab === 'lib') drawLib(); };
+    i.onchange = () => { const v = i.value.trim(); setFolder(id, real, v === real ? '' : v); setTimeout(drawDirs); if (listTab === 'lib') drawLib(); };
     s.textContent = dirs[id] ? 'The folder “' + real + '”' : 'The folder “' + real + '”. Choose it again to use it here.';
     ch.textContent = dirs[id] ? 'Change…' : 'Choose again…'; ch.onclick = () => useFolder(id); rm.textContent = 'Remove'; rm.title = 'Take it out of LuxFolio. Its PDFs are not touched.'; rm.onclick = () => removeDir(id).catch(console.error);
     for (const q of [ch, rm]) q.setAttribute('aria-label', q.textContent.replace('…', '') + ' ' + dirName(id)); b.append(ch, rm); r.append(i, s, b); box.append(r);
@@ -1905,7 +1905,7 @@ function tidyHidden(h) { return h && Array.isArray(h.list) ? { at: +h.at || 0, l
 const inDir = (path, dir) => { const p = path.toLowerCase(), d = dir.toLowerCase(); return p === d || p.startsWith(d + '/'); };
 const isHidden = path => hidden.list.some(h => inDir(path, full(h)));
 function keepHidden(h) { hidden = h; if (h.at) setPref('hidden', JSON.stringify(h)); sayHidden(); }
-function setHidden(list) { keepHidden({ at: Date.now(), list }); listsChanged(); syncNotes(false); }
+function setHidden(list) { keepHidden({ at: Date.now(), list }); }
 const upOf = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '', leaf = path => path.slice(path.lastIndexOf('/') + 1);
 const keepLib = () => idbDo('readwrite', s => s.put({ seen: lib.seen, items: lib.items.map(({ handle, ...x }) => x), done: lib.done }, LIST)).catch(() => {});
 async function clearLib() {
@@ -2379,7 +2379,7 @@ function keepNotes() {
 function setNote(k, n, text, title, im) {   // text null removes the bookmark
   const id = nid(k, n), inFile = own(nb.c, k) && nb.c[k].pages[n];
   if (text == null) { if (inFile) nb.p[id] = { x: 1, at: Date.now() }; else delete nb.p[id]; }
-  else { markHere(k); } if (text != null) nb.p[id] = { title, ...pageNote(text, Date.now(), im || (((allNotes()[k] || { pages: {} }).pages[n]) || {}).im) };
+  else { markHere(k); nb.p[id] = { title, ...pageNote(text, Date.now(), im || (((allNotes()[k] || { pages: {} }).pages[n]) || {}).im) }; }
   if (k === storeKey && text != null) keepSplit();
   keepNotes(); showNotes();
 }
@@ -2692,7 +2692,7 @@ async function linkNotes() {
     let got = null; try { got = readFileText(await (await (await dir.getFileHandle(NFILE)).getFile()).text()); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
     if (got && got.i !== nb.i) { for (const [k, d] of Object.entries(nb.c)) for (const [n, q] of Object.entries(d.pages)) if (!nb.p[nid(k, n)]) nb.p[nid(k, n)] = { title: d.title, ...q }; for (const id of Object.keys(nb.p)) if (nb.p[id].x) delete nb.p[id]; nb.c = {}; nb.b = {}; nb.a = {}; nb.m = {}; nb.r = {}; }
   } catch (e) { console.error(e); nproblem = 'unreadable'; showNotes(); toast('There is a “' + NFILE + '” in that folder that LuxFolio cannot read, so nothing was changed'); return; }
-  ndir = dir; nproblem = ''; beside = false; nfileAt = 0; try { localStorage.removeItem('fbanim:nsaved'); localStorage.removeItem('fbanim:nlabel'); } catch (e) {}
+  ndir = dir; nproblem = ''; beside = false; nfileAt = 0; nsig = ''; try { localStorage.removeItem('fbanim:nsaved'); localStorage.removeItem('fbanim:nlabel'); } catch (e) {}
   try { await idbDo('readwrite', s => s.put(dir, NDIR)); } catch (e) { console.error(e); }
   await syncNotes(true); if (nproblem) return;
   await loadBeside(); showNotes();
@@ -3390,7 +3390,7 @@ async function openPhoto(n, test) {
   show = { list: [], at: 0 }; let list; try { list = await spreadPics(bi); } catch (e) { console.error(e); list = []; }
   if (run !== shRun || !show) return; const at = list.findIndex(test); if (at < 0) { show = null; return; }
   show = { list, at, from: bi }; setAuto(false); book.forEach(stopVideos); $('photo').hidden = false; $('photoBox').replaceChildren(); $('photoSay').textContent = ''; document.body.classList.add('showing'); $('photo').tabIndex = -1; $('photo').focus({ preventScroll: true });
-  if (!document.fullscreenElement && document.documentElement.requestFullscreen) { shFull = true; document.documentElement.requestFullscreen().catch(() => { shFull = false; }); }
+  if (!isFull()) { const el = document.documentElement, r = el.requestFullscreen || el.webkitRequestFullscreen; if (r) { shFull = true; try { Promise.resolve(r.call(el)).catch(() => { shFull = false; }); } catch (e) { shFull = false; } } }
   await showPhoto(list[at]); sayEnds();
 }
 // The next photo, going on to the pages after when these two have no more.
@@ -3409,7 +3409,7 @@ async function stepPhoto(dir) {
 async function sayEnds() { const here = show; if (!here || !here.list.length) return; const at = here.at, list = here.list; try { const [a, b] = [await findPhoto(-1), await findPhoto(1)]; if (show === here && here.at === at && here.list === list) { $('photoPrev').disabled = !a; $('photoNext').disabled = !b; } } catch (e) {} }
 function closePhoto() {
   if (!show) return; const it = show.it, from = show.from; if (show.pano) show.pano.stop(); show = null; shRun++; $('photo').hidden = true; $('photoBox').replaceChildren(); document.body.classList.remove('showing'); clearTimeout(shIdle);
-  if (shFull && document.fullscreenElement) document.exitFullscreen().catch(() => {}); shFull = false;
+  if (shFull && isFull()) leaveFull(); shFull = false;
   if (it && flip) { if (!visibleIdx().includes(book.findIndex(P => P.n === it.n))) { flip.turnToPage(it.i); settle(); } else if (from != null) settle(); }
 }
 function wakePhoto() { $('photo').classList.remove('idle'); clearTimeout(shIdle); shIdle = setTimeout(() => $('photo').classList.add('idle'), 2200); }
@@ -3830,7 +3830,7 @@ $('photoPrev').onclick = e => { e.stopPropagation(); stepPhoto(-1); }; $('photoN
   ph.addEventListener('pointerdown', e => { wakePhoto(); sx = e.target.closest('button, video, .pano') ? null : { x: e.clientX, y: e.clientY }; });
   ph.addEventListener('pointerup', e => { if (!sx) return; const dx = e.clientX - sx.x, dy = e.clientY - sx.y; sx = null; if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) stepPhoto(dx < 0 ? 1 : -1); else if (Math.hypot(dx, dy) < 8) setTimeout(closePhoto); });
   ph.addEventListener('wheel', e => { e.preventDefault(); if (show && show.pano) { show.pano.zoom(Math.exp(Math.max(-150, Math.min(150, e.deltaY * (e.deltaMode === 1 ? 33 : 1))) * .0012)); wakePhoto(); return; } const now = Date.now(); if (now - wheelT < 350 || Math.abs(e.deltaY) < 8) return; wheelT = now; stepPhoto(e.deltaY > 0 ? 1 : -1); }, { passive: false }); }
-document.addEventListener('fullscreenchange', () => { if (show && shFull && !document.fullscreenElement) { shFull = false; closePhoto(); } });
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { if (show && shFull && !isFull()) { shFull = false; closePhoto(); } });
 $('stage').addEventListener('mousemove', e => {
   $('stage').classList.toggle('onphoto', !e.buttons && !!e.target.closest('.page') && !e.target.closest('button, .plink, .pano') && !!photoAt(e.clientX, e.clientY));
   const r = $('stage').getBoundingClientRect();
@@ -3892,13 +3892,13 @@ function showMenu(on) {
 $('menuBtn').onclick = () => showMenu($('menu').hidden);
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn, #clearDlg')) showMenu(false); }, true);
 for (const b of ['editBtn', 'shareBtn']) $(b).addEventListener('click', () => showMenu(false));
-function askClear() { showMenu(false); $('clrHist').checked = true; $('clrFavN').textContent = favKeys.size ? ' (' + favKeys.size + ')' : ''; $('clrRateN').textContent = Object.keys(rates).length ? ' (' + Object.keys(rates).length + ')' : ''; $('clrRate').checked = false; $('clrNotesN').textContent = countNotes() ? ' (' + countNotes() + ')' : ''; $('clrNotesSay').textContent = 'Every marked page and everything you wrote. This can\'t be undone.'; $('clrFileSay').hidden = !nb.i; $('clrFileSay').textContent = 'History, favourites, notes and animations you clear are removed from your LuxFolio file and folder too, and its backup copies are deleted.' + (ndir ? '' : ' You will be asked for the folder it is in.'); closeNote();
+function askClear() { showMenu(false); $('clrHist').checked = true; $('clrFavN').textContent = favKeys.size ? ' (' + favKeys.size + ')' : ''; $('clrRateN').textContent = Object.keys(rates).length ? ' (' + Object.keys(rates).length + ')' : ''; $('clrRate').checked = false; $('clrNotesN').textContent = countNotes() ? ' (' + countNotes() + ')' : ''; $('clrNotesSay').textContent = 'Every marked page and everything you wrote. This can\'t be undone.'; $('clrFileSay').hidden = !nb.i; $('clrFileSay').textContent = 'History, favourites, ratings, notes and animations you clear are removed from your LuxFolio file and folder too, and its backup copies are deleted.' + (ndir ? '' : ' You will be asked for the folder it is in.'); closeNote();
   $('clrLib').checked = false; $('clrNotes').checked = $('clrFav').checked = $('clrWork').checked = $('clrPrefs').checked = false; $('clrGo').disabled = false; $('clearDlg').showModal(); }
 $('clearBtn').onclick = $('clearLink').onclick = askClear;
 $('clrCancel').onclick = () => $('clearDlg').close();
 for (const c of ['clrHist', 'clrFav', 'clrRate', 'clrNotes', 'clrLib', 'clrWork', 'clrPrefs']) $(c).onchange = () => { $('clrGo').disabled = !($('clrHist').checked || $('clrFav').checked || $('clrRate').checked || $('clrNotes').checked || $('clrLib').checked || $('clrWork').checked || $('clrPrefs').checked); };
 $('clrGo').onclick = async () => {
-  const rt = $('clrRate').checked, h = $('clrHist').checked, f = $('clrFav').checked, w = $('clrWork').checked, p = $('clrPrefs').checked, nt = $('clrNotes').checked, lc = $('clrLib').checked, hid = p && (hidden.list.length > 0 || Object.keys(folders.s).length > 0 || !!animBase); let left = false;
+  const rt = $('clrRate').checked, h = $('clrHist').checked, f = $('clrFav').checked, w = $('clrWork').checked, p = $('clrPrefs').checked, nt = $('clrNotes').checked, lc = $('clrLib').checked, hid = p && !!animBase; let left = false;
   $('clrGo').disabled = true;
   try {
     if (nt || f || h || hid || w || rt) left = !await reachFile();   // first, while the click still counts as permission
@@ -4071,7 +4071,7 @@ document.addEventListener('keydown', e => {
   if (/^[0-5]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && ae && ae.closest && ae.closest('.rcard') && !shared) { const c = ae.closest('.rcard'); if (c.dataset.key) { setRate(c.dataset.key, +e.key); return; } }
   if (e.key === 'Escape' && !$('rateMenu').hidden) { rateMenu(false); return; }
   if (lib) { if (e.key === 'Escape') { if (!$('libHide').hidden) hideAsk(''); else showLibrary(false); } return; }
-  if (e.key === 'Escape' && editMode && !zooming && !document.fullscreenElement) { if (ae && $('panel').contains(ae)) ae.blur(); toggleEdit(true); return; }
+  if (e.key === 'Escape' && editMode && !zooming && !isFull()) { if (ae && $('panel').contains(ae)) ae.blur(); toggleEdit(true); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && flip) { e.preventDefault(); if (side === 'find') { $('findBox').focus(); $('findBox').select(); } else showSide('find'); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;   // leave the browser's own shortcuts alone
   if (!flip || /SELECT|TEXTAREA/.test(ae.tagName) || (ae.tagName === 'INPUT' && !/checkbox|range/.test(ae.type))) return;
