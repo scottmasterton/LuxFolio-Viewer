@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.20.0 – 30 December 2026
+
+- Coming back to LuxFolio reads the LuxFolio file again, so notes, hearts and stars added on another computer appear in a PDF that is already open
+- If OneDrive or Google Drive makes a second copy of the file (such as "LuxFolio notes-DESKTOP.txt") because two computers saved at once, LuxFolio adds its changes and moves it into the backups folder
+- Backups: before saving, the file as it was is kept in a "LuxFolio backups" folder beside it, at most one copy every six hours, keeping the newest 14. Clearing saved details, or turning off remembering history, deletes them
+- The guide has a new page, "More than one computer", and covers full screen; its tips match the current buttons
+
 ## 1.19.3 – 30 December 2026
 
 - Settings can describe where your LuxFolio file is kept, in your own words, such as "OneDrive › Luxfolio". The browser only ever tells LuxFolio a folder's name, never where it is, so this is typed once on each computer

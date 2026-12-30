@@ -27,6 +27,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 - Pictures that slide into place, and pictures you can swap for a video, a slideshow or a 360° panorama
 - Recent magazines and favourites, reopened at the page you left
 - Star ratings from one to five, with the Library filtered or sorted by rating
+- Lists and notes shared between computers through one file in OneDrive, with automatic backups
 - A library of everything in up to three PDF folders, by subfolder, with search by name or for words inside the PDFs
 - PDFs saved as two-page spreads can be shown as single pages
 - Page bookmarks and notes with a picture of each page, for this PDF or all of them, kept in the browser or in a file you can back up
