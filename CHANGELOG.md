@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.21.4 – 30 December 2026
+
+Fixes from a pre-release audit.
+
+- With LuxFolio open in two windows, a note, rating or page layout saved in one no longer wipes those saved in the other, and an open note that was not changed no longer puts old words back
+- If the LuxFolio file goes back to an older copy, notes missing from it are put back. The file now records which notes were deleted, by a number and not by name. Update every computer that shares the file: an older LuxFolio drops that record, so a note deleted there can come back
+- A PDF too big for a shareable copy (over 350 MB with its videos and pictures) is refused, instead of saving a copy with nothing in it
+- Folder names and hidden folders are no longer written to the LuxFolio file, and are taken out of the file and its backups
+- A notes file in the Downloads folder is no longer run when LuxFolio is opened from there
+- Added tests: `node tests/run.mjs`
+
 ## 1.21.3 – 30 December 2026
 
 Tidy-ups from a third code review.

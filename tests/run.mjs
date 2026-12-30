@@ -1,0 +1,132 @@
+// Tests of the finished viewer, in a real browser. Needs Node 22 or newer and Chrome or Edge, and nothing else.
+//
+//     node tests/run.mjs                   test dist/LuxFolio Viewer.html
+//     node tests/run.mjs --file other.html test another build
+//     node tests/run.mjs windows share     only these tests
+//
+// Every test has its own temporary browser profile, so your own LuxFolio is never touched. They run side by side.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), args = process.argv.slice(2);
+const at = args.indexOf('--file'), VIEWER = at < 0 ? path.join(ROOT, 'dist', 'LuxFolio Viewer.html') : path.resolve(args.splice(at, 2)[1]);
+const BROWSER = [process.env.LUX_BROWSER, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => p && fs.existsSync(p));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function check(ok, what) { if (!ok) throw new Error(what); }
+async function until(fn, what, ms = 15000) { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('waited too long: ' + what); await sleep(100); } }
+
+function makePdf(file, pages, pad = 0) {
+  const parts = [], off = []; let len = 0; const add = b => { b = Buffer.isBuffer(b) ? b : Buffer.from(b, 'latin1'); parts.push(b); len += b.length; };
+  const obj = (i, b) => { off[i] = len; add(i + ' 0 obj\n'); add(b); add('\nendobj\n'); };
+  add('%PDF-1.4\n'); obj(1, '<</Type/Catalog/Pages 2 0 R>>'); obj(2, `<</Type/Pages/Count ${pages}/Kids[${Array.from({ length: pages }, (_, i) => 4 + 2 * i + ' 0 R').join(' ')}]>>`); obj(3, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>');
+  for (let i = 0; i < pages; i++) { const s = `BT /F1 40 Tf 60 700 Td (Page ${i + 1}) Tj ET`; obj(4 + 2 * i, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + 2 * i} 0 R>>`); obj(5 + 2 * i, `<</Length ${s.length}>>stream\n${s}\nendstream`); }
+  let n = 4 + 2 * pages; if (pad) { off[n] = len; add(`${n} 0 obj\n<</Length ${pad}>>stream\n`); add(Buffer.alloc(pad, 65)); add('\nendstream\nendobj\n'); n++; }
+  const x = len; add(`xref\n0 ${n}\n0000000000 65535 f \n` + off.slice(1).map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer<</Size ${n}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`);
+  fs.writeFileSync(file, Buffer.concat(parts));
+}
+
+// A browser with a profile of its own, and a folder and small web server for the test
+async function start(name) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'luxtest-' + name + '-')), site = path.join(dir, 'site'), dl = path.join(dir, 'dl'), prof = path.join(dir, 'profile');
+  for (const d of [site, dl]) fs.mkdirSync(d); fs.copyFileSync(VIEWER, path.join(site, 'viewer.html')); fs.writeFileSync(path.join(site, 'blank.html'), '<!doctype html><title>blank</title>');
+  const srv = http.createServer((q, r) => fs.readFile(path.join(site, path.basename(new URL(q.url, 'http://x').pathname)), (e, b) => { r.writeHead(e ? 404 : 200, { 'content-type': 'text/html' }); r.end(e ? '' : b); })).listen(0, '127.0.0.1');
+  await new Promise(r => srv.once('listening', r));
+  const ch = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--window-size=1500,950', '--user-data-dir=' + prof, 'about:blank'], { stdio: 'ignore' }), gone = new Promise(r => ch.once('exit', r));
+  const port = await until(() => { try { return fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch { return 0; } }, 'the browser to start');
+  const api = `http://127.0.0.1:${port}/json/`, web = `http://127.0.0.1:${srv.address().port}/`;
+  async function open(url) {
+    const t = await (await fetch(api + 'new?about:blank', { method: 'PUT' })).json(), ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r; }); let id = 0; const wait = new Map();
+    ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id) { wait.get(m.id)(m); wait.delete(m.id); } };
+    const send = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+    const run = async (fn, ...a) => { const r = await send('Runtime.evaluate', { expression: typeof fn === 'string' ? fn : `(${fn})(...${JSON.stringify(a)})`, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error('in the page: ' + r.result.exceptionDetails.exception?.description); return r.result?.result?.value; };
+    await send('Page.enable'); await send('DOM.enable'); await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: dl });
+    await send('Page.navigate', { url }); await until(() => run("document.readyState === 'complete' && location.href !== 'about:blank'"), url); await sleep(900);
+    const page = {
+      run, front: () => send('Page.bringToFront'), close: async () => { await fetch(api + 'close/' + t.id); await sleep(150); },
+      toast: () => run("document.getElementById('toast').textContent"),
+      async pdf(file) {
+        await page.front(); const o = await send('Runtime.evaluate', { expression: "document.getElementById('fileInput')" }); await send('DOM.setFileInputFiles', { files: [file], objectId: o.result.result.objectId });
+        await until(() => run(n => document.getElementById('title').textContent === n && document.body.classList.contains('loaded') && document.getElementById('progress').style.display === 'none', path.basename(file, '.pdf')), 'the PDF to open', 30000); await sleep(400);
+      },
+      async note(text) {   // on the page showing, which must be a cover, so that there is only one
+        await page.front(); await run(() => document.getElementById('markBtn').click()); await until(() => run("!document.getElementById('note').hidden && !document.getElementById('noteText').hidden"), 'the note to open');
+        await run(t => { const x = document.getElementById('noteText'); x.value = t; x.dispatchEvent(new Event('input')); document.getElementById('noteDone').click(); }, text); await sleep(500);
+      },
+      notes: () => run(() => { const d = JSON.parse(localStorage.getItem('fbanim:notes') || '{"c":{},"p":{}}'), o = []; for (const k of Object.values(d.c)) for (const q of Object.values(k.pages)) o.push(q.t); for (const q of Object.values(d.p)) if (!q.x) o.push(q.t); return [...new Set(o)].sort(); })
+    };
+    return page;
+  }
+  return { dir, site, dl, web, open, async stop() { ch.kill(); await Promise.race([gone, sleep(4000)]); srv.close(); srv.closeAllConnections(); try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); } catch {} } };
+}
+
+// The LuxFolio folder, played by the browser's private file system, so that nobody has to choose one
+const LUX = `const lux = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('lux', { create: true });
+  const put = async (d, n, t) => { const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(t); await w.close(); };
+  const get = async () => { try { return await (await (await (await lux()).getFileHandle('LuxFolio notes.txt')).getFile()).text(); } catch { return ''; } };`;
+const inLux = body => `(async () => { ${LUX} ${body} })()`;
+const readFile = p => p.run(inLux('return get()')), writeFile = (p, t) => p.run(inLux(`await put(await lux(), 'LuxFolio notes.txt', ${JSON.stringify(t)})`));
+async function link(b) {
+  const p = await b.open(b.web + 'viewer.html');
+  await p.run(inLux(`const d = await lux(), db = await new Promise(r => { const q = indexedDB.open('flipbookVideos', 1); q.onsuccess = () => r(q.result); }); await new Promise(r => { const t = db.transaction('v', 'readwrite'); t.objectStore('v').put(d, 'notes|dir'); t.oncomplete = r; })`)); await p.close();
+}
+const has = (p, text, what) => until(async () => (await readFile(p)).includes(text), what);
+
+const TESTS = {
+  async windows(b) {   // opened from disk, as people do
+    const one = path.join(b.dir, 'One.pdf'), two = path.join(b.dir, 'Two.pdf'); makePdf(one, 6); makePdf(two, 8); const url = pathToFileURL(path.join(b.site, 'viewer.html')).href;
+    const A = await b.open(url), B = await b.open(url);
+    await A.pdf(one); await A.note('from window A'); await A.run(() => document.querySelector('#rateBar button[data-n="4"]').click());
+    await B.pdf(two); await B.note('from window B'); await B.run(() => document.querySelector('#rateBar button[data-n="2"]').click());
+    check((await B.notes()).join() === 'from window A,from window B', 'both notes are kept, got: ' + await B.notes());
+    const kept = await B.run(() => [Object.values(JSON.parse(localStorage.getItem('fbanim:rates'))).sort().join(), Object.keys(JSON.parse(localStorage.getItem('fbanim:splits'))).length].join(' ')); check(kept === '2,4 2', 'both ratings and both layouts are kept, got: ' + kept);
+    // the same note, open in both: the window where nothing was typed must not put the old words back
+    await B.pdf(one); await B.run(() => document.getElementById('markBtn').click()); await A.note('changed in A'); await B.front(); await B.run(() => document.getElementById('noteDone').click()); await sleep(400);
+    check((await B.notes()).join() === 'changed in A,from window B', 'the newer words are kept, got: ' + await B.notes());
+  },
+  async olderfile(b) {
+    const f = path.join(b.dir, 'Long.pdf'); makePdf(f, 6); await link(b); let p = await b.open(b.web + 'viewer.html');
+    await p.pdf(f); await has(p, 'LUXFOLIO_NOTES', 'the file to be made'); const older = await readFile(p); await p.note('keep me'); await has(p, 'keep me', 'the note to reach the file'); await p.close();
+    p = await b.open(b.web + 'blank.html'); await writeFile(p, older); await p.close();
+    p = await b.open(b.web + 'viewer.html'); await has(p, 'keep me', 'the note to be put back in the file'); check((await p.notes()).join() === 'keep me', 'the note is still in the browser');
+    // but a note deleted on one computer goes from the other, which still has it when it next looks
+    const other = await p.run("localStorage.getItem('fbanim:notes')"); await p.pdf(f); await p.run(() => document.getElementById('markBtn').click()); await sleep(200); await p.run(() => document.getElementById('noteDel').click());
+    await until(async () => !(await readFile(p)).includes('keep me'), 'the note to leave the file'); await p.close();
+    const asOther = async why => { let q = await b.open(b.web + 'blank.html'); await q.run(t => localStorage.setItem('fbanim:notes', t), other); await q.close(); q = await b.open(b.web + 'viewer.html'); await until(async () => !(await q.notes()).length, why); check(!(await readFile(q)).includes('keep me'), why + ' (file)'); return q; };
+    p = await asOther('a deleted note stays deleted');
+    // and so do notes that were cleared all at once
+    await p.pdf(f); await p.note('clear me'); await has(p, 'clear me', 'the second note to reach the file'); const late = (await p.run("localStorage.getItem('fbanim:notes')"));
+    await p.run(() => { document.getElementById('clearBtn').click(); document.getElementById('clrHist').checked = false; document.getElementById('clrNotes').checked = true; document.getElementById('clrGo').click(); });
+    await until(async () => !(await readFile(p)).includes('clear me'), 'the notes to be cleared from the file'); await until(() => p.run("!document.getElementById('clearDlg').open"), 'clearing to finish'); await p.close();
+    p = await b.open(b.web + 'blank.html'); await p.run(t => localStorage.setItem('fbanim:notes', t), late); await p.close(); p = await b.open(b.web + 'viewer.html'); await until(async () => !(await p.notes()).length, 'cleared notes stay cleared'); check(!(await readFile(p)).includes('clear me'), 'cleared notes stay out of the file');
+  },
+  async folders(b) {   // a file and a backup from 1.21.3, with folder names in them
+    await link(b); const old = '// old\n//\nLUXFOLIO_NOTES=(' + JSON.stringify({ v: 2, i: 'abc123', docs: { 'fbanim:X.pdf:10': { title: 'X', pages: { 1: { t: 'an old note', at: 5 } } } }, pf: 'SecretMain', fl: { at: 1, s: { 1: { n: 'SecretMain', l: '' } } }, sp: {}, lib: {}, rt: { 'fbanim:X.pdf:10': 3 }, hid: { at: 1, list: ['SecretHidden'] }, an: {}, ad: null }) + ');\n';
+    let p = await b.open(b.web + 'blank.html'); await writeFile(p, old); await p.run(inLux(`await put(await (await lux()).getDirectoryHandle('LuxFolio backups', { create: true }), 'LuxFolio notes 2026-01-02 0304.txt', ${JSON.stringify(old)})`));
+    await p.run(() => localStorage.setItem('fbanim:hidden', JSON.stringify({ at: 9, list: ['SecretHere'] }))); await p.close(); p = await b.open(b.web + 'viewer.html');
+    const all = () => p.run(inLux("const o = [await get()]; for await (const [n, h] of (await (await lux()).getDirectoryHandle('LuxFolio backups')).entries()) o.push(await (await h.getFile()).text()); return o"));
+    await until(async () => !(await readFile(p)).includes('Secret'), 'folder names to leave the file'); const t = await all(); check(t.length > 1 && t.every(x => !x.includes('Secret')), 'no folder names in the file or its backups'); check(t.every(x => x.includes('an old note') && x.includes('"rt":{"fbanim:X.pdf:10":3}')), 'notes and ratings are still in all of them');
+    check(await p.run("localStorage.getItem('fbanim:hidden').includes('SecretHere')"), 'this computer still knows its own hidden folders');
+  },
+  async downloads(b) {
+    const mark = "window.RAN = 1; LUXFOLIO_NOTES=({v:2,i:'abc',docs:{'fbanim:X.pdf:10':{title:'X',pages:{1:{t:'beside',at:5}}}}});", put = d => { d = path.join(b.dir, d); fs.mkdirSync(d, { recursive: true }); fs.copyFileSync(VIEWER, path.join(d, 'viewer.html')); fs.writeFileSync(path.join(d, 'LuxFolio notes.txt'), mark); return pathToFileURL(path.join(d, 'viewer.html')).href; };
+    const A = await b.open(put('Downloads')); check(!await A.run('window.RAN'), 'a notes file in Downloads is not run'); check(await A.run("document.getElementById('ndirSay').textContent.includes('Downloads folder')"), 'Settings says why');
+    const B = await b.open(put('Downloads/LuxFolio')); check(await B.run('window.RAN'), 'one in a folder of its own still is'); check((await B.notes()).join() === 'beside', 'and its notes are read');
+  },
+  async share(b) {
+    const small = path.join(b.dir, 'Small.pdf'), big = path.join(b.dir, 'Big.pdf'); makePdf(small, 6); makePdf(big, 2, 351 * 1048576); const p = await b.open(b.web + 'viewer.html'), go = () => p.run(() => { document.getElementById('toast').textContent = ''; document.getElementById('shareBtn').click(); });
+    await p.pdf(small); await go(); const f = await until(() => fs.readdirSync(b.dl).find(x => x.endsWith('.html')), 'the copy to be saved'); await sleep(300);
+    const c = await b.open(pathToFileURL(path.join(b.dl, f)).href); await until(() => c.run("document.body.classList.contains('shared') && document.getElementById('pageCount').textContent === 'of 6'"), 'the copy to open with its pages'); await c.close();
+    await p.pdf(big); await go(); await until(async () => (await p.toast()).startsWith('Too big'), 'a PDF that is too big to be refused'); check(fs.readdirSync(b.dl).length === 1, 'no empty copy was saved');
+  }
+};
+
+if (!BROWSER) { console.error('Chrome or Edge was not found. Set LUX_BROWSER to where it is.'); process.exit(2); }
+const names = args.length ? args : Object.keys(TESTS); for (const n of names) if (!TESTS[n]) { console.error('No such test: ' + n + '. There are: ' + Object.keys(TESTS).join(', ')); process.exit(2); }
+let bad = 0;
+await Promise.all(names.map(async n => {
+  const t0 = Date.now(); let b, err; try { b = await start(n); await TESTS[n](b); } catch (e) { err = e; bad++; } finally { if (b) await b.stop(); }
+  console.log((err ? 'FAIL ' : 'ok   ') + n + '  ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s' + (err ? '\n     ' + err.message : ''));
+}));
+process.exit(bad ? 1 : 0);
