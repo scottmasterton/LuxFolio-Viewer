@@ -10,7 +10,7 @@ Licensed under the Apache License 2.0. The full text is in `vendor/LICENSE-pdfjs
 
 ## Picture decoders from PDF.js 6.5.438
 
-`vendor/wasm/openjpeg.wasm` (JPEG 2000 pictures) is built from OpenJPEG, under the 2-clause BSD licence, and `vendor/wasm/jbig2.wasm` (JBIG2 pictures, common in scans) from PDFium's JBIG2 decoder, under a BSD-style licence. Mozilla's own parts are under the Apache License 2.0 and the BSD licence. The full texts are in `vendor/wasm/`.
+`vendor/wasm/openjpeg.wasm` (JPEG 2000 pictures) is built from OpenJPEG, under the 2-clause BSD licence, and `vendor/wasm/jbig2.wasm` (JBIG2 pictures, common in scans) from PDFium's JBIG2 decoder, under a BSD-style licence, and `vendor/wasm/qcms_bg.wasm` (colour profiles, as in CMYK print PDFs) from qcms, under the MIT licence. `vendor/iccs/CGATS001Compat-v2-micro.icc`, the CMYK profile PDF.js uses for plain CMYK, is in the public domain (CC0); see `vendor/iccs/LICENSE`. Mozilla's own parts are under the Apache License 2.0 and the BSD licence. The full texts are in `vendor/wasm/`.
 
 ## StPageFlip (page-flip) 2.0.7
 

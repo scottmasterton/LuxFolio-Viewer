@@ -25,6 +25,9 @@ PARTS = {
 }
 # decoders PDF.js loads only when a PDF needs them (JPEG 2000 and JBIG2 pictures, common in scans)
 WASM = ["vendor/wasm/openjpeg.wasm", "vendor/wasm/jbig2.wasm"]
+# colour management for print PDFs (CMYK and colour profiles): PDF.js's worker downloads these itself, which a page opened
+# from disk cannot do, so they are put inside the worker
+WORKER_FILES = {"qcms_bg.wasm": "vendor/wasm/qcms_bg.wasm", "CGATS001Compat-v2-micro.icc": "vendor/iccs/CGATS001Compat-v2-micro.icc"}
 
 
 def classic(src):
@@ -51,7 +54,20 @@ def classic_worker(src):
     body = src[:m.start()].replace("import.meta.url", "self.location.href")
     if re.search(r"(^|[;}])\s*(import|export)\b[\s{*]", body):
         sys.exit("vendor/pdf.worker.min.mjs: still has import or export statements")
-    return '"use strict";' + body
+    # its colour management: files from inside, and on even though the worker does not fetch files for itself
+    swaps = [
+        ("function fetchSync(e){const t=new XMLHttpRequest;",
+         "function fetchSync(e){const i=self.__lux&&Object.prototype.hasOwnProperty.call(self.__lux,String(e).split(\"/\").pop())&&self.__lux[String(e).split(\"/\").pop()];"
+         "if(i){const s=atob(i),b=new Uint8Array(s.length);for(let k=0;k<s.length;k++)b[k]=s.charCodeAt(k);return b.buffer}const t=new XMLHttpRequest;"),
+        ("static setOptions({useWasm:e,useWorkerFetch:t,wasmUrl:n}){if(t){this.#T=e;this.#_=n}else this.#T=!1}",
+         "static setOptions({useWasm:e,useWorkerFetch:t,wasmUrl:n}){this.#T=e;this.#_=n||\"inside/\"}"),
+    ]
+    for a, b in swaps:
+        if body.count(a) != 1:
+            sys.exit("vendor/pdf.worker.min.mjs: its colour management is not where LuxFolio expects. Check after updating PDF.js: " + a[:50])
+        body = body.replace(a, b)
+    files = json.dumps({k: base64.b64encode((ROOT / v).read_bytes()).decode("ascii") for k, v in WORKER_FILES.items()})
+    return '"use strict";self.__lux=' + files + ';' + body
 
 
 def read(name):

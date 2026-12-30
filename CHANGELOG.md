@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.21.2 – 30 December 2026
+
+Fixes from a second code review.
+
+- Clearing "Animations, videos and slideshows" no longer wipes every star rating, here and, through the shared file, on every computer
+- Two computers with different Library folders no longer rewrite the shared file back and forth: a PDF's place in the folders comes from the computer that used it last. Hidden folders are now kept by each computer, like the folders themselves
+- A computer that knows nothing yet about its own PDFs (a new computer, or a cleared browser) shows all recents and favourites from the file until its PDF folder is chosen
+- Upright phone and camera photos in shareable slideshows stay upright when their location and other details are removed
+- A PDF saved again under a new size or name keeps its star rating
+- "All notes (n)" counts only the notes this computer shows, and a note added to a PDF opened outside the Library always stays listed on that computer
+- When OneDrive's second copy of the file is newer, its ratings win; the message names the right file; backups are only deleted once the file has been cleared
+- Colour management for print PDFs: CMYK and colour-profiled pictures, as Affinity exports, are now shown with proper colour conversion (PDF.js's qcms module and its CMYK profile, built in)
+- Loading a JSON file that is not LuxFolio settings is refused, instead of quietly resetting that PDF's animations
+- Quicker: coming back to LuxFolio only reads the file if it has changed; several star clicks are saved together; typing the folder description no longer redraws the folder lists
+- The Exit full screen button's lettering is shown as intended
+- README tidied
+
 ## 1.21.1 – 30 December 2026
 
 - The number on the Favourites tab now counts only the favourites this computer shows (all of them when "Also show those from my other computers" is ticked). Clear saved details still shows the full count, because it clears them all
