@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.1 – 30 December 2026
+
+- The number on the Favourites tab now counts only the favourites this computer shows (all of them when "Also show those from my other computers" is ticked). Clear saved details still shows the full count, because it clears them all
+
 ## 1.21.0 – 30 December 2026
 
 - Recent and Favourites on each computer only show the PDFs that computer has: those in its Library, or opened on it. A PDF in the Library on two computers shows on both, with its place, heart and stars. The rest are still kept in the LuxFolio file, just not shown

@@ -889,7 +889,8 @@ function paintStar(b, on, title) {
 function markFav() {
   if (!$('rateBar').children.length) starRow($('rateBar'), () => storeKey); paintRow($('rateBar'), rateOf(storeKey));
   const on = !!storeKey && favKeys.has(storeKey); paintStar($('favBtn'), on); $('favBtn').title += ' (V)'; $('favBtn').classList.toggle('on', on);
-  $('tabFav').lastElementChild.textContent = 'Favourites' + (favKeys.size ? ' (' + favKeys.size + ')' : '');
+  let nFav = favKeys.size; try { nFav = [...favKeys].filter(isHere).length; } catch (e) {}   // the ones this computer shows, unless all are wanted
+  $('tabFav').lastElementChild.textContent = 'Favourites' + (nFav ? ' (' + nFav + ')' : '');
 }
 // Favourites stay until their star is taken off or they are cleared, whatever happens to the history.
 async function setFav(rec, on) {
@@ -948,7 +949,7 @@ async function showRecents() {
   favKeys = new Set(favs.map(f => f.key)); markFav();
   all.sort((a, b) => b.when - a.when); favs.sort((a, b) => b.when - a.when);
   const gone = all.splice(RECMAX).map(x => x.key); for (const k of gone) await idbDo('readwrite', s => s.delete(RECENT + k)).catch(() => {}); if (gone.length) dropSplits(gone, favKeys);
-  hereKeys = await findHere([...all, ...favs]); if (!allLists) { all = all.filter(x => hereKeys.has(x.key)); favs = favs.filter(x => hereKeys.has(x.key)); }
+  hereKeys = await findHere([...all, ...favs]); if (!allLists) { all = all.filter(x => hereKeys.has(x.key)); favs = favs.filter(x => hereKeys.has(x.key)); } markFav();
   $('recents').hidden = !all.length && !favs.length && !dirIds().length; noHandle = [...all, ...favs].some(x => !x.handle); showFix();
   const inLib = listTab === 'lib' && !$('recents').hidden, inFav = listTab === 'fav', list = inFav ? favs : all;
   $('tabLib').hidden = !window.showDirectoryPicker; $('drop').classList.toggle('hd', !$('recents').hidden); $('drop').classList.toggle('lib', inLib); $('libPane').hidden = !inLib; $('findWrap').hidden = !dirIds().length; sayReading(); libTab(); sizeSlider(inLib); saySplit();
