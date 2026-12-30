@@ -11,7 +11,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 ## Use it
 
 1. Download [`dist/LuxFolio Viewer.html`](dist/LuxFolio%20Viewer.html).
-2. Open it in Chrome or Edge.
+2. Move it out of Downloads, into a folder of its own, and open it from there in Chrome or Edge.
 3. Drop a PDF on it.
 
 ## What it does
@@ -34,7 +34,7 @@ Read any PDF as a magazine or a book, with pages that really turn. It is one HTM
 - Light and dark themes
 - A built-in guide, shown over whatever you are reading. Settings can point the Guide button at another PDF
 - Private reading, which remembers nothing about the PDFs you open
-- Saves a shareable copy: one HTML file with the PDF built in
+- Saves a shareable copy: one HTML file with the PDF built in, for PDFs up to 350 MB including anything added to them
 
 | Key | Does |
 | --- | --- |
@@ -65,11 +65,11 @@ In **Settings > Folders**:
 - **Keep my lists and notes safe**: choose the folder that has `LuxFolio Viewer.html` in it. LuxFolio writes `LuxFolio notes.txt` there, holding your favourites, recents, ratings, bookmarks, notes and animations. Your PDF folders and hidden folders are kept by each computer for itself. Videos and slideshow pictures you add are copied to a `LuxFolio media` folder beside it; your originals are not touched. If the browser is cleared, they come back when LuxFolio is next opened; choose the folder again to carry on saving to the file.
 - **Your PDF folders**: choose the main folder you keep PDFs in, and add up to two more if you like, such as OneDrive or Google Drive folders on the PC. LuxFolio only reads them. PDFs are found again wherever they are moved inside them, and the Library tab shows them all. Click the arrow beside a folder to collapse or expand it. **Inside PDFs** searches their words: LuxFolio first reads each PDF once and keeps its text in this browser, never in the notes file or a shareable copy. Right-click a folder to hide it; hidden folders are listed in Settings.
 
-LuxFolio reads `LuxFolio notes.txt` by running it, which is how a page opened from your own disk can read a file beside it without asking every time. So keep `LuxFolio Viewer.html` in a folder of your own, not in Downloads or a folder other people can put files in. The file lists names, covers and notes in a form anyone using the computer can read, and `.gitignore` keeps it and the `LuxFolio media` folder out of this project. **Clear saved details** removes what you clear from the file and the media folder as well.
+LuxFolio reads `LuxFolio notes.txt` by running it, which is how a page opened from your own disk can read a file beside it without asking every time. So keep `LuxFolio Viewer.html` in a folder of your own, not in Downloads or a folder other people can put files in. In Downloads itself, LuxFolio does not read the file that way. The file lists names, covers and notes in a form anyone using the computer can read, and `.gitignore` keeps it and the `LuxFolio media` folder out of this project. **Clear saved details** removes what you clear from the file and the media folder as well.
 
 ## Change it
 
-Edit the files in `src`, then run `python build.py`, or double-click `build.bat` on Windows. That rebuilds the single file in `dist`.
+Edit the files in `src`, then run `python build.py`, or double-click `build.bat` on Windows. That rebuilds the single file in `dist`. Then run `node tests/run.mjs`, which tries the finished file in Chrome or Edge with a temporary profile. It needs Node 22 or newer.
 
 | Where | What |
 | --- | --- |
@@ -79,6 +79,7 @@ Edit the files in `src`, then run `python build.py`, or double-click `build.bat`
 | `src/guide.html`, `src/guide.pdf` | The built-in guide. After changing the HTML, print it to `guide.pdf` from Chrome or Edge with background graphics on |
 | `vendor/` | PDF.js, its picture decoders and StPageFlip, unmodified. The build turns PDF.js into ordinary scripts, since a page opened from disk cannot start module workers |
 | `dist/` | The finished viewer. Don't edit this by hand |
+| `tests/` | Tests of the finished viewer |
 | `VERSION` | The number shown at the bottom of Settings |
 
 LuxFolio uses PDF.js 6.5.438. Keep `disableWorkerRendering: true` in `src/app.js`: LuxFolio finds the pictures on a page by watching it being drawn, which only works when pages are drawn on the page itself.
