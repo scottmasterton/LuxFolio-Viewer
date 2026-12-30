@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.19.2 – 30 December 2026
+
+- Each computer now keeps its own list of Library folders. Before, the list travelled in LuxFolio notes.txt and the newest one replaced the others, so a computer with one folder could wipe out the names of three folders on another. PDFs listed from another computer are still found by searching this computer's folders
+- Moving to a folder that already holds a different LuxFolio notes file no longer risks dropping ratings
+
 ## 1.19.1 – 29 December 2026
 
 - Full screen is clearer: the full-screen button changes to an "exit" picture while it is on, and an "Exit full screen" button sits near the top of the screen, away from the bottom edge where a touch screen can miss a tap

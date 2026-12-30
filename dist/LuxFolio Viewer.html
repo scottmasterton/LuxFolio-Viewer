@@ -630,7 +630,7 @@
     <label class="opt"><input type="checkbox" id="rememberOn"> <span>Remember recent magazines and my place<br><small style="color:var(--muted)">Turning this off clears them too. Favourites and notes stay.</small></span></label>
     <button id="clearBtn" class="wide">🧹 Clear saved details…</button>
   </div>
-  <div class="hint" style="text-align:center;margin-top:14px">LuxFolio Viewer 1.19.1</div>
+  <div class="hint" style="text-align:center;margin-top:14px">LuxFolio Viewer 1.19.2</div>
 </div>
 <dialog id="clearDlg" aria-labelledby="clearHd">
   <h3 id="clearHd">Clear saved details</h3>
@@ -2529,13 +2529,12 @@ function syncNotes(ask, wipeNotes) {
     if (got && got.i) nb.i = got.i; else if (!nb.i) nb.i = Math.random().toString(36).slice(2, 12);
     const docs = wipeNotes ? {} : mergeNotes(got ? got.docs : nb.c, sent);   // a file that has gone missing is made again from our copy
     if (got && got.hid.at > hidden.at) { keepHidden(got.hid); libAt = 0; }
-    if (got && got.fl.at > folders.at) keepFolders(got.fl);
     const L = await localLib(), G = got && got.lib, M = mergeLib(L, G || {}, G ? nb.b : {});
     if (got) takeBase(got.ad);
     const LA = localAnim(), GA = got && got.an, A = mergeAnim(LA, GA || {}, GA ? nb.a : {});
     if (got) takeSplits(got.sp, k => own(docs, k) || own(M, k));
     const RT = got && got.rt ? mergeRates(rates, got.rt, nb.r || {}) : sortObj(rates), rtNew = JSON.stringify(RT) !== JSON.stringify(rates); rates = RT; keepRates(); if (rtNew) { paintRatesAll(); }
-    if (!got || !G || !GA || wipeNotes || ((animBase || {}).at || 0) > ((got.ad || {}).at || 0) || JSON.stringify(A) !== JSON.stringify(GA) || JSON.stringify(splitsFor(docs, M)) !== JSON.stringify(got.sp) || Object.keys(sent).length || folders.at > got.fl.at || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G) || JSON.stringify(RT) !== JSON.stringify(got.rt || {})) await saveTo(ndir, docs, M, A);
+    if (!got || !G || !GA || wipeNotes || ((animBase || {}).at || 0) > ((got.ad || {}).at || 0) || JSON.stringify(A) !== JSON.stringify(GA) || JSON.stringify(splitsFor(docs, M)) !== JSON.stringify(got.sp) || Object.keys(sent).length || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G) || JSON.stringify(RT) !== JSON.stringify(got.rt || {})) await saveTo(ndir, docs, M, A);
     nb.b = marksOf(M); nb.r = RT; applyAnim(A, LA); nb.a = animMarks(A); if (seen === listsN) listsWait = false;
     if (await applyLib(M, L)) showRecents();
     nb.c = docs; for (const id of Object.keys(sent)) if (nb.p[id] === sent[id]) delete nb.p[id];
@@ -2553,7 +2552,6 @@ function loadBeside() {
     const d = window[NVAR]; delete window[NVAR];
     if (!d || typeof d !== 'object' || !d.i || (nb.i && nb.i !== String(d.i))) return;   // none there, or not the file in use
     beside = true; nb.i = String(d.i); nb.c = tidyDocs(d.docs);
-    const f = fileFolders(d); if (f.at > folders.at) keepFolders(f);
     takeSplits(tidySplits(d.sp), k => own(nb.c, k) || (d.lib && own(d.lib, k)));
     takeBase(tidyBase(d.ad)); if (d.an) { const LA = localAnim(), GA = tidyAnim(d.an); applyAnim(mergeAnim(LA, GA, nb.a), LA); nb.a = animMarks(GA); }
     if (d.rt) { const F = tidyRates(d.rt); rates = mergeRates(rates, F, nb.r || {}); keepRates(); nb.r = F; }
@@ -2585,7 +2583,7 @@ async function linkNotes() {
   await nq;
   try {   // moving to a folder that already has a different notes file: put the two together
     let got = null; try { got = readFileText(await (await (await dir.getFileHandle(NFILE)).getFile()).text()); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
-    if (got && got.i !== nb.i) { for (const [k, d] of Object.entries(nb.c)) for (const [n, q] of Object.entries(d.pages)) if (!nb.p[nid(k, n)]) nb.p[nid(k, n)] = { title: d.title, ...q }; for (const id of Object.keys(nb.p)) if (nb.p[id].x) delete nb.p[id]; nb.c = {}; nb.b = {}; nb.a = {}; nb.m = {}; }
+    if (got && got.i !== nb.i) { for (const [k, d] of Object.entries(nb.c)) for (const [n, q] of Object.entries(d.pages)) if (!nb.p[nid(k, n)]) nb.p[nid(k, n)] = { title: d.title, ...q }; for (const id of Object.keys(nb.p)) if (nb.p[id].x) delete nb.p[id]; nb.c = {}; nb.b = {}; nb.a = {}; nb.m = {}; nb.r = {}; }
   } catch (e) { console.error(e); nproblem = 'unreadable'; showNotes(); toast('There is a “' + NFILE + '” in that folder that LuxFolio cannot read, so nothing was changed'); return; }
   ndir = dir; nproblem = ''; beside = false;
   try { await idbDo('readwrite', s => s.put(dir, NDIR)); } catch (e) { console.error(e); }
