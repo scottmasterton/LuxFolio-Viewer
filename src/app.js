@@ -834,7 +834,7 @@ function drawHits(P, bi) {
 
 // ---------- history: recent magazines and the page reached, and favourites ----------
 // Kept in this browser and, if you choose, in the LuxFolio file. Never recorded by a shareable copy, and never written into one.
-const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'rateF', 'hidden', 'folders', 'shut', 'inside', 'libIn', 'animDef', 'cloth', 'backing', 'recN', 'recFill', 'photo'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
+const PREFS = ['finish', 'binding', 'side', 'thumbs', 'sound', 'autoEvery', 'autoLoop', 'remember', 'coverSize', 'list', 'theme', 'libSize', 'libSort', 'rateF', 'hidden', 'folders', 'shut', 'inside', 'libIn', 'animDef', 'cloth', 'backing', 'recN', 'recFill', 'photo', 'nlabel', 'nsaved'].map(k => 'fbanim:' + k), POS = 'fbanim:pos', RECENT = 'recent|', FAV = 'fav|';
 const rangeOf = p => IDBKeyRange.bound(p, p + '\uffff'), recentRange = () => rangeOf(RECENT);
 let favKeys = new Set(), docHandle = null;   // which PDFs have a star; where the open PDF is on disk
 const pref = (k, d) => { try { const v = localStorage.getItem('fbanim:' + k); return v == null ? d : v; } catch (e) { return d; } };
@@ -1119,8 +1119,12 @@ function showFix() {
   $('ldirBtn').textContent = many ? 'Add another folder…' : 'Choose folder…'; $('ldirBtn').hidden = many >= DIRMAX; drawDirs();
   sayHidden();
   const [say, btn] = whereNotes(); $('ndirSay').textContent = (nb.i || ndir ? '' : 'Favourites, recents, bookmarks, notes and animations. ') + say + (btn && !ndir && here ? ' Best folder to choose: ' + here : ''); $('ndirBtn').textContent = btn; $('ndirBtn').hidden = !btn;
+  const lb = $('ndirLabel'); lb.hidden = !ndir || shared; if (document.activeElement !== lb) lb.value = pref('nlabel', '');
 }
 $('fixFile').onclick = $('ndirBtn').onclick = () => linkNotes();
+$('ndirLabel').oninput = e => { setPref('nlabel', e.target.value.slice(0, 60)); showFix(); showNotes(); };
+$('ndirLabel').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); };
+$('ndirLabel').onchange = e => { const v = e.target.value.trim(); if (v) setPref('nlabel', v); else try { localStorage.removeItem('fbanim:nlabel'); } catch (x) {} showFix(); showNotes(); };
 $('fixPdf').onclick = () => useFolder(lostDirs()[0]); $('ldirBtn').onclick = () => useFolder();
 // Favourites keep their page when only the history is cleared. With everything = true no page is kept at all.
 async function clearHistory(everything) {
@@ -1797,6 +1801,18 @@ async function mayWrite(ask) {
   if (!ask) return false;
   noteAsked = true; return await ndir.requestPermission(m) === 'granted';
 }
+// The browser never says where a folder is, only its name, so you can describe it yourself. And the times show that a change
+// has gone into the file, and when one came in from another computer.
+let nfileAt = 0;
+const savedHere = () => { const t = Date.now(); setPref('nsaved', String(t)); nfileAt = t; };
+function whenSay(t) {
+  const d = new Date(t), now = new Date(), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), gap = Math.round((day(now) - day(d)) / 864e5);
+  return (gap === 0 ? 'today' : gap === 1 ? 'yesterday' : 'on ' + d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })) + ' at ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+function savedSay() {
+  const mine = +pref('nsaved', 0) || 0, other = nfileAt > mine + 5000 ? nfileAt : 0;
+  return (mine ? '\nLast saved from this computer ' + whenSay(mine) + '.' : '') + (other ? '\nThe file was last changed ' + whenSay(other) + (mine ? ', on another computer.' : '.') : '');
+}
 async function saveTo(dir, docs, lib, an) {
   const w = await (await dir.getFileHandle(NFILE, { create: true })).createWritable();
   try { await w.write(writeFile(docs, lib, an)); await w.close(); } catch (e) { try { await w.abort(); } catch (x) {} throw e; }
@@ -1809,7 +1825,7 @@ function syncNotes(ask, wipeNotes) {
     if (!ndir) return;
     if (!await ok) { if (Object.keys(nb.p).length || listsWait) nproblem = nproblem || 'locked'; return; }
     const sent = { ...nb.p }, seen = listsN; let got = null;
-    try { got = readFileText(await (await (await ndir.getFileHandle(NFILE)).getFile()).text()); }
+    try { const nf = await (await ndir.getFileHandle(NFILE)).getFile(); nfileAt = nf.lastModified; got = readFileText(await nf.text()); }
     catch (e) { if (e.name !== 'NotFoundError') { nproblem = e.name === 'NotAllowedError' ? 'locked' : 'unreadable'; return; } }
     if (got && got.i) nb.i = got.i; else if (!nb.i) nb.i = Math.random().toString(36).slice(2, 12);
     const docs = wipeNotes ? {} : mergeNotes(got ? got.docs : nb.c, sent);   // a file that has gone missing is made again from our copy
@@ -1819,7 +1835,7 @@ function syncNotes(ask, wipeNotes) {
     const LA = localAnim(), GA = got && got.an, A = mergeAnim(LA, GA || {}, GA ? nb.a : {});
     if (got) takeSplits(got.sp, k => own(docs, k) || own(M, k));
     const RT = got && got.rt ? mergeRates(rates, got.rt, nb.r || {}) : sortObj(rates), rtNew = JSON.stringify(RT) !== JSON.stringify(rates); rates = RT; keepRates(); if (rtNew) { paintRatesAll(); }
-    if (!got || !G || !GA || wipeNotes || ((animBase || {}).at || 0) > ((got.ad || {}).at || 0) || JSON.stringify(A) !== JSON.stringify(GA) || JSON.stringify(splitsFor(docs, M)) !== JSON.stringify(got.sp) || Object.keys(sent).length || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G) || JSON.stringify(RT) !== JSON.stringify(got.rt || {})) await saveTo(ndir, docs, M, A);
+    if (!got || !G || !GA || wipeNotes || ((animBase || {}).at || 0) > ((got.ad || {}).at || 0) || JSON.stringify(A) !== JSON.stringify(GA) || JSON.stringify(splitsFor(docs, M)) !== JSON.stringify(got.sp) || Object.keys(sent).length || hidden.at > got.hid.at || JSON.stringify(M) !== JSON.stringify(G) || JSON.stringify(RT) !== JSON.stringify(got.rt || {})) { await saveTo(ndir, docs, M, A); savedHere(); }
     nb.b = marksOf(M); nb.r = RT; applyAnim(A, LA); nb.a = animMarks(A); if (seen === listsN) listsWait = false;
     if (await applyLib(M, L)) showRecents();
     nb.c = docs; for (const id of Object.keys(sent)) if (nb.p[id] === sent[id]) delete nb.p[id];
@@ -1870,7 +1886,7 @@ async function linkNotes() {
     let got = null; try { got = readFileText(await (await (await dir.getFileHandle(NFILE)).getFile()).text()); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
     if (got && got.i !== nb.i) { for (const [k, d] of Object.entries(nb.c)) for (const [n, q] of Object.entries(d.pages)) if (!nb.p[nid(k, n)]) nb.p[nid(k, n)] = { title: d.title, ...q }; for (const id of Object.keys(nb.p)) if (nb.p[id].x) delete nb.p[id]; nb.c = {}; nb.b = {}; nb.a = {}; nb.m = {}; nb.r = {}; }
   } catch (e) { console.error(e); nproblem = 'unreadable'; showNotes(); toast('There is a “' + NFILE + '” in that folder that LuxFolio cannot read, so nothing was changed'); return; }
-  ndir = dir; nproblem = ''; beside = false;
+  ndir = dir; nproblem = ''; beside = false; nfileAt = 0; try { localStorage.removeItem('fbanim:nsaved'); localStorage.removeItem('fbanim:nlabel'); } catch (e) {}
   try { await idbDo('readwrite', s => s.put(dir, NDIR)); } catch (e) { console.error(e); }
   await syncNotes(true); if (nproblem) return;
   await loadBeside(); showNotes();
@@ -1899,7 +1915,7 @@ function whereNotes() {
   if (ndir && nproblem === 'failed') return ['Could not save to the folder “' + ndir.name + '”. Your changes are waiting in this browser.', 'Try again…'];
   if (ndir && wait && nproblem) return [(wait === 1 ? 'One change is' : wait + ' changes are') + ' waiting to go into your LuxFolio file.', 'Save to the file…'];
   if (ndir && listsWait && nproblem) return ['Your latest changes are waiting to go into your LuxFolio file.', 'Save to the file…'];
-  if (ndir) return ['Kept in “' + NFILE + '” in the folder “' + ndir.name + '”, so clearing the browser does not lose them.' + (beside ? '' : ' If you do clear it, choose that folder here again.'), 'Change folder…'];
+  if (ndir) { const lab = pref('nlabel', '').trim(); return ['Kept in “' + NFILE + '” in ' + (lab ? lab : 'the folder “' + ndir.name + '”') + ', so clearing the browser does not lose them.' + (beside ? '' : ' If you do clear it, choose that folder here again.') + savedSay(), 'Choose a different folder…']; }
   if (nb.i) return [wait ? 'Your last changes are only in this browser. Choose the folder with your LuxFolio file to save them.' : 'Read from “' + NFILE + '”. To save changes there, choose its folder again.', 'Choose folder…'];
   return ['Kept in this browser only. Clearing the browser would lose them.', can ? 'Keep them in a file…' : ''];
 }

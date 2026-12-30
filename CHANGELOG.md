@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.19.3 – 30 December 2026
+
+- Settings can describe where your LuxFolio file is kept, in your own words, such as "OneDrive › Luxfolio". The browser only ever tells LuxFolio a folder's name, never where it is, so this is typed once on each computer
+- Settings shows when this computer last saved to the file, and when the file was last changed on another computer, so you can see a note has arrived before switching computers
+- "Change folder…" is now "Choose a different folder…"
+
 ## 1.19.2 – 30 December 2026
 
 - Each computer now keeps its own list of Library folders. Before, the list travelled in LuxFolio notes.txt and the newest one replaced the others, so a computer with one folder could wipe out the names of three folders on another. PDFs listed from another computer are still found by searching this computer's folders

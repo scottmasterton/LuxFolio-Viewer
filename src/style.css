@@ -426,6 +426,8 @@
   .nrow .tx { overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; } .nrow .tx.no { color: var(--muted); }
   .nrow .ed { padding: 6px 10px; margin: 5px 4px 0 0; color: var(--muted); }
   #notesFoot { padding: 12px 14px 14px; border-top: 1px solid var(--line); }
+  #ndirSay, #notesWhere { white-space: pre-line; }
+  #ndirLabel { display: block; width: 100%; box-sizing: border-box; margin: 9px 0 8px; font: inherit; font-size: 13.5px; color: var(--ink); background: var(--field); border: 1px solid var(--edge); border-radius: 7px; padding: 7px 10px; } #ndirLabel[hidden] { display: none; } #ndirLabel:focus { outline: 2px solid var(--accent); outline-offset: -1px; } #ndirLabel::placeholder { color: var(--muted); opacity: .8; }
   #notesWhere { font-size: 12.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
   #notesFoot .wide { width: 100%; justify-content: center; background: var(--soft); margin-top: 8px; font-size: 13px; }
   #note { position: fixed; z-index: 45; width: 330px; max-width: calc(100vw - 20px); background: var(--pop); border: 1px solid var(--popedge); border-radius: 14px; padding: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.6); font-size: 14px; }
