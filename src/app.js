@@ -935,7 +935,7 @@ function fitRecents() {
   const box = $('recentList'), cards = [...box.querySelectorAll('.rcard')]; if (!cards.length || listTab !== 'recent' || !box.checkVisibility()) return;
   let n = recN;
   if (recFill) {
-    cards.forEach((c, i) => { c.hidden = i > 11; }); const d = $('drop'), gap = parseFloat(getComputedStyle(box).columnGap) || 0, w = cards[0].offsetWidth, h = Math.max(...cards.slice(0, 12).map(c => c.offsetHeight));
+    cards.forEach((c, i) => { c.hidden = i > 11; }); const d = $('shelf'), gap = parseFloat(getComputedStyle(box).columnGap) || 0, w = cards[0].offsetWidth, h = Math.max(...cards.slice(0, 12).map(c => c.offsetHeight));
     const top = box.getBoundingClientRect().top - d.getBoundingClientRect().top + d.scrollTop, room = d.clientHeight - top - 14;
     n = Math.max(1, Math.floor((box.clientWidth + gap + 1) / (w + gap))) * Math.max(1, Math.floor((room + gap) / (h + gap)));
   }
@@ -980,7 +980,7 @@ async function showRecents() {
     box.appendChild(d); return;
   }
   if (document.body.classList.contains('loaded') && !document.body.classList.contains('library')) return;   // behind an open PDF: made when it is next shown
-  recSee = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { recSee.unobserve(e.target); e.target.draw(); } }, { root: $('drop'), rootMargin: '500px' });
+  recSee = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { recSee.unobserve(e.target); e.target.draw(); } }, { root: $('shelf'), rootMargin: '500px' });
   for (const rec of list) {
     const card = document.createElement('div'), go = document.createElement('button'), st = document.createElement('button');
     const cov = document.createElement('span'), nm = document.createElement('span'), at = document.createElement('span');
@@ -1007,7 +1007,7 @@ async function showRecents() {
   }
   fitRecents();
 }
-function setTab(t) { listTab = t; $('libFind').blur(); if (t !== 'lib') $('libFind').value = libQ = ''; hideAsk(''); showRecents(); if (t === 'lib') openLib(true); else libPause(); }
+function setTab(t) { listTab = t; $('shelf').scrollTop = 0; $('libFind').blur(); if (t !== 'lib') $('libFind').value = libQ = ''; hideAsk(''); showRecents(); if (t === 'lib') openLib(true); else libPause(); }
 // The same magazine under a new name or size: move its place and its star across.
 async function moveRec(oldKey, k) {
   freshSplits(); freshRates();
@@ -1259,7 +1259,7 @@ async function scanLib(run, ids, quiet) {
   lib = { items: found, seen, done }; const wasGone = libGone.join(); libAt = now; libSay = ''; libGone = gone; libGot = ids.join();
   if (/\//.test(libDir) && !found.some(x => inDir(upOf(x.path), libDir))) libDir = '';
   if (!same) { if (!allLists) showRecents(); keepLib(); for (const k of await idbDo('readonly', s => s.getAllKeys(rangeOf(COV)))) if (!own(seen, k.slice(COV.length))) await idbDo('readwrite', s => s.delete(k)); await dropText(k => !own(seen, k)); }
-  if (run === libRun && !(quiet && same && wasGone === gone.join())) { const at = $('drop').scrollTop; drawLib(); $('drop').scrollTop = at; }
+  if (run === libRun && !(quiet && same && wasGone === gone.join())) { const at = $('shelf').scrollTop; drawLib(); $('shelf').scrollTop = at; }
 }
 // Files may have come or gone while another window was in front.
 const libShowing = () => !shared && listTab === 'lib' && !$('libPane').hidden && $('drop').checkVisibility() && !document.hidden;
@@ -1328,7 +1328,7 @@ function drawLib() {
       const x = document.createElement('button'); x.className = 'x'; x.innerHTML = CHEV; x.style.left = parseInt(b.style.paddingLeft) - 26 + 'px'; x.onclick = () => foldDir(d); r.append(x);
       r.onkeydown = e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.stopPropagation(); e.preventDefault(); if (shut.has(d) === (e.key === 'ArrowRight')) foldDir(d); };
     }
-    b.append(t, c); b.onclick = () => { libDir = d; libDup = false; libQ = ''; $('libFind').value = ''; drawLib(); $('drop').scrollTop = 0; }; r.append(b);
+    b.append(t, c); b.onclick = () => { libDir = d; libDup = false; libQ = ''; $('libFind').value = ''; drawLib(); $('shelf').scrollTop = 0; }; r.append(b);
     if (d && !isRoot(d)) {
       const m = document.createElement('button'); m.className = 'm'; m.textContent = '⋯'; m.title = 'Hide this folder'; m.setAttribute('aria-label', 'Hide the folder ' + leaf(d));
       m.onclick = e => { const q = m.getBoundingClientRect(); hideAsk(d, q.right, q.top); }; r.oncontextmenu = e => { e.preventDefault(); hideAsk(d, e.clientX, e.clientY); }; r.append(m);
@@ -1356,7 +1356,7 @@ function drawLib() {
     const d = document.createElement('div'); d.className = 'none' + (n && list.length ? ' bar' : ''); d.textContent = text; if (btns.length) d.append(document.createElement('br'));
     for (const [label, go] of btns) { const b = document.createElement('button'); b.className = 'primary'; b.textContent = label; b.onclick = go; d.append(b); } grid.append(d);
   }
-  libSee = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { libSee.unobserve(e.target); fillCard(e.target); if (e.target.fill && !e.target.filled) e.target.fill(3).catch(console.error); } }, { root: $('drop'), rootMargin: '600px' });
+  libSee = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { libSee.unobserve(e.target); fillCard(e.target); if (e.target.fill && !e.target.filled) e.target.fill(3).catch(console.error); } }, { root: $('shelf'), rootMargin: '600px' });
   for (const x of list) { const c = libCard(x, q); grid.append(c); libSee.observe(c); }
   if (deep && n) drawInside(); else insideRun++;
   if (libDup) drawDups(grid, G);
@@ -1451,7 +1451,7 @@ function drawDups(grid, G) {
   if (G.same.length) { head('Copies: the same size, so almost certainly the same PDF. The extra copies take up ' + sizeSay(spare) + '. LuxFolio never deletes anything, so to remove one, copy its folder location and delete it in File Explorer.'); for (const l of G.same.slice(0, 200)) row(l, true); }
   if (G.vers.length) { head('Versions: the same name but different sizes.'); for (const l of G.vers.slice(0, 200)) row(l, false); }
 }
-$('dupBtn').onclick = () => { libDup = !libDup; if (libDup) { libDir = ''; libQ = ''; $('libFind').value = ''; } drawLib(); $('drop').scrollTop = 0; };
+$('dupBtn').onclick = () => { libDup = !libDup; if (libDup) { libDir = ''; libQ = ''; $('libFind').value = ''; } drawLib(); $('shelf').scrollTop = 0; };
 function countLib(list, q) {
   if (inside && libQ || libDup) return;
   if (list) libShown = list.length; const s = n => n + (n === 1 ? ' PDF' : ' PDFs');
@@ -3174,11 +3174,11 @@ async function saveShareable() {
 let theme = document.documentElement.classList.contains('light') ? 'light' : 'dark';
 function setTheme(t, keep) {
   theme = t === 'light' ? 'light' : 'dark'; document.documentElement.classList.toggle('light', theme === 'light');
-  const say = theme === 'light' ? 'Switch to the dark theme' : 'Switch to the light theme'; $('themeBtn').title = say + ' (L)'; $('themeBtn').setAttribute('aria-label', say);
+  const say = theme === 'light' ? 'Switch to the dark theme' : 'Switch to the light theme'; for (const id of ['themeBtn', 'themeBtn2']) { $(id).title = say + ' (L)'; $(id).setAttribute('aria-label', say); }
   if (keep !== false) setPref('theme', theme);
 }
 setTheme(theme, false);
-$('themeBtn').onclick = () => { setTheme(theme === 'light' ? 'dark' : 'light'); $('themeBtn').blur(); if (cover) parent.postMessage({ lux: 'theme', t: theme }, '*'); else tellGuide({ lux: 'theme', t: theme }); };
+$('themeBtn').onclick = $('themeBtn2').onclick = e => { setTheme(theme === 'light' ? 'dark' : 'light'); e.currentTarget.blur(); if (cover) parent.postMessage({ lux: 'theme', t: theme }, '*'); else tellGuide({ lux: 'theme', t: theme }); };
 
 // ---------- the Guide button ----------
 // Shows the guide, or a PDF of your choice, over whatever is open, at once. H does the same, and is the only way back.
@@ -3337,7 +3337,7 @@ $('favBtn').onclick = toggleDocFav;
 $('tabRecent').onclick = () => setTab('recent');
 $('tabFav').onclick = () => setTab('fav');
 $('tabLib').onclick = () => setTab('lib');
-$('libFind').oninput = e => { libQ = e.target.value.trim(); if (libQ) libDir = ''; if (listTab !== 'lib') { listTab = 'lib'; showRecents(); openLib(false); } else drawLib(); };   // searching from Recent or Favourites goes to the library
+$('libFind').oninput = e => { libQ = e.target.value.trim(); $('shelf').scrollTop = 0; if (libQ) libDir = ''; if (listTab !== 'lib') { listTab = 'lib'; showRecents(); openLib(false); } else drawLib(); };   // searching from Recent or Favourites goes to the library
 $('libFind').onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { if (e.target.value) { e.preventDefault(); e.target.value = libQ = ''; drawLib(); } else e.target.blur(); } };
 $('libSort').value = ['az', 'rate'].includes(pref('libSort', 'new')) ? pref('libSort', 'new') : 'new'; $('libSort').onchange = e => { setPref('libSort', e.target.value); drawLib(); };
 $('libHideNo').onclick = () => hideAsk(''); $('libHideYes').onclick = () => hideFolder(hideDir).catch(console.error);
@@ -3406,7 +3406,9 @@ $('recN').oninput = e => { const v = Math.round(+e.target.value); if (!(v >= 1))
 $('recN').onchange = e => { e.target.value = recN; };
 $('allLists').checked = allLists; $('allLists').onchange = e => { allLists = e.target.checked; setPref('allLists', allLists ? '1' : '0'); showRecents(); showNotes(); };
 $('recFill').onchange = e => { recFill = e.target.checked; setPref('recFill', recFill ? '1' : '0'); $('recN').disabled = recFill; fitRecents(); };
-new ResizeObserver(fitSoon).observe($('drop'));
+new ResizeObserver(() => { $('shelf').style.setProperty('--shelf', $('shelf').clientHeight + 'px'); fitSoon(); }).observe($('shelf'));
+$('shelf').addEventListener('scroll', () => { $('toTop').hidden = $('shelf').scrollTop < 700; }, { passive: true });
+$('toTop').onclick = () => { $('toTop').blur(); $('shelf').scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
 $('photoOn').checked = photoOn; $('photoOn').onchange = e => setPhotoOn(e.target.checked);
 $('zoomClose').onclick = () => showZoom(false);
 $('zoomIn').onclick = () => zoomStep(1);

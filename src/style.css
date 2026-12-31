@@ -21,15 +21,16 @@
   :root.light .page { box-shadow: 0 0 0 1px rgba(0,0,0,.10), 0 6px 22px rgba(0,0,0,.13); }
   :root.light .rcard img { filter: drop-shadow(0 4px 8px rgba(0,0,0,.28)); }
   :root.light input[type=checkbox], :root.light input[type=range] { accent-color: #a8691f; } :root.light #drop { border-color: rgba(150,95,30,.45); }
-  #themeBtn { margin-left: auto; flex: none; width: 40px; height: 40px; padding: 0; justify-content: center; background: var(--bar); border-radius: 10px; }
-  #themeBtn:hover:not(:disabled) { background: var(--bar); color: var(--acct); }
+  #themeBtn { margin-left: auto; } #themeBtn, #themeBtn2 { flex: none; width: 40px; height: 40px; padding: 0; justify-content: center; background: var(--bar); border-radius: 10px; }
+  #themeBtn2 { position: absolute; right: 12px; top: 12px; }
+  :is(#themeBtn, #themeBtn2):hover:not(:disabled) { background: var(--bar); color: var(--acct); }
   #privTag:not([hidden]) ~ #themeBtn { margin-left: 0; }
   #homeBtn { flex: none; padding: 4px 6px; margin: -4px -2px -4px -6px; border-radius: 8px; } #homeBtn:hover:not(:disabled) { background: var(--soft); } body.shared #homeBtn { pointer-events: none; }
   #closeBtn { display: none; flex: none; width: 40px; height: 40px; padding: 0; justify-content: center; background: var(--bar); border-radius: 10px; margin-left: 4px; }
   #closeBtn:hover:not(:disabled) { background: var(--bar); color: var(--acct); } body.loaded:not(.library):not(.shared) #closeBtn { display: inline-flex; }
   body.one .fx.gutter { display: none; }
   #pagesBtn > span { display: none; } #pagesBtn > span > svg { display: block; } #pagesBtn[data-p=a] .pa, #pagesBtn[data-p="1"] .p1, #pagesBtn[data-p="2"] .p2 { display: block; }
-  #themeBtn .moon, :root.light #themeBtn .sun { display: none; } :root.light #themeBtn .moon { display: block; }
+  :is(#themeBtn, #themeBtn2) .moon, :root.light :is(#themeBtn, #themeBtn2) .sun { display: none; } :root.light :is(#themeBtn, #themeBtn2) .moon { display: block; }
   #guideGrp { position: absolute; right: 16px; bottom: 14px; }
   @media (max-width: 1700px) { body.loaded #guideGrp { position: static; } }
   @media (max-width: 1600px) { body.loaded footer .w { display: none; } }
@@ -50,6 +51,7 @@
     display: flex; align-items: center; gap: 12px; padding: 10px 16px;
     font-size: 14px; color: var(--muted); min-height: 44px;
   }
+  body:not(.loaded):not(.shared) header, body.loaded.library header { display: none; }   /* the opening screen has its own logo and buttons */
   header .title { color: var(--ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #stage {
     flex: 1; position: relative; display: flex; align-items: center; justify-content: center;
@@ -298,9 +300,9 @@
   #menu label.opt { padding: 6px 0; color: var(--ink); font-size: 14px; white-space: normal; display: flex; }
   #menu .wide { width: 100%; background: var(--soft); margin-top: 6px; }
   #recents { display: flex; flex-direction: column; align-items: center; gap: 14px; margin: 52px 0 40px; max-width: 94%; }
-  #recents .rh { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); }
-  #recents .rh #clearLink { font-size: 12.5px; color: var(--muted); padding: 5px 9px; }
-  #recents .rh { flex-wrap: wrap; justify-content: center; }
+  #topBar .rh { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); }
+  #topBar .rh #clearLink { font-size: 12.5px; color: var(--muted); padding: 5px 9px; }
+  #topBar .rh { flex-wrap: wrap; justify-content: center; }
   #tabFav svg { width: 15px; height: 15px; fill: currentColor; }
   #recentList .empty { color: var(--muted); font-size: 15px; padding: 46px 20px; max-width: 420px; line-height: 1.5; text-align: center; }
   .rcard .star { position: absolute; right: calc(16px + var(--cover, 420px) * .036); top: calc(var(--cover, 420px) - 38px); width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 50%; background: rgba(18,15,13,.84); color: #efe6dc; }
@@ -339,9 +341,9 @@
   #menu .fold { margin: 8px 0 12px; font-size: 14px; } #menu .fold b { font-weight: 500; } #menu .fold small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; } #menu .fold .wide { justify-content: center; font-size: 13px; }
   .rcard[hidden] { display: none; }
   #recentList { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
-  #recents .rh label { display: flex; align-items: center; gap: 8px; margin: 0 4px 0 14px; font-size: 12.5px; color: var(--muted); } #recents .rh input { width: 130px; cursor: pointer; }
+  #topBar .rh label { display: flex; align-items: center; gap: 8px; margin: 0 4px 0 14px; font-size: 12.5px; color: var(--muted); } #topBar .rh input { width: 130px; cursor: pointer; }
   .rcard { position: relative; width: calc(var(--cover, 420px) * .78 + 16px); max-width: 88vw; }
-  #drop > * { flex-shrink: 0; }
+  #drop > *, #topBar > *, #shelf > * { flex-shrink: 0; }
   .rcard .go { flex-direction: column; width: 100%; padding: 8px; gap: 8px; font-size: 14px; white-space: normal; }
   .rcard .cover { width: 100%; height: var(--cover, 420px); display: flex; align-items: flex-end; justify-content: center; }
   .rcard img { max-width: 100%; max-height: 100%; display: block; object-position: bottom; filter: drop-shadow(0 4px 9px rgba(0,0,0,.5)); }
@@ -352,22 +354,34 @@
   #drop { overflow-y: auto; justify-content: safe center; padding: 14px 10px; }
   body.loaded.library #drop { display: flex; background: var(--lib); z-index: 40; inset: 8px 14px; }
   /* One heading for Recent, Favourites and Library, so nothing moves when you change tab */
-  #drop.hd { flex-flow: row wrap; align-content: flex-start; justify-content: center; align-items: center; gap: 10px 18px; scrollbar-gutter: stable; }
-  #drop.hd > svg { width: 56px; height: 50px; } #drop.hd h1 svg { width: 200px !important; margin: 0 !important; } #drop.hd > .brand { margin-left: -6px; text-align: left; }
-  #drop.hd .tagline { margin-top: 4px; font-size: 12.5px; } #drop.hd > .pickline { display: none; } #drop.hd > .bindPick { margin-left: 8px; }
-  #drop.hd > .bindPick button, #drop.hd > #chooseBtn { min-height: 40px; } #drop.hd #privRow { margin-top: 0; padding: 0 14px; min-height: 50px; } #drop.hd #privRow small { display: none; }
-  #drop.hd #recents { order: 2; flex: 0 0 100%; max-width: 100%; margin: 8px 0 20px; align-items: stretch; } #drop.hd #fixBar { align-self: center; }
-  #drop.hd > .hint { order: 3; flex: 0 0 100%; } #drop.lib > .hint { display: none; } #drop.hd #libClose { order: 1; }
-  #drop.hd #recentList, #drop.hd #libPane { margin-top: 42px; }
-  @media (max-width: 1290px) { #drop.hd #libClose { position: static; } }
+  /* The bar stays put. Only the shelf below it, inside the dotted line, scrolls. Before there is anything to list, both are just part of the page. */
+  #topBar, #shelf { display: contents; } #drop:not(.hd) .rh { display: none; }
+  #drop.hd { inset: 12px 24px 20px; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 12px; padding: 0; border: 0; border-radius: 0; background: none; overflow: hidden; }
+  body.loaded.library #drop.hd #toTop { right: 43px; bottom: 30px; } body.loaded.library #drop.hd { inset: 0; padding: 12px 24px 14px; background: var(--lib); } body.loaded:not(.library) #drop.hd.over { background: var(--veil); }
+  #drop.hd #topBar { position: relative; z-index: 2; flex: none; display: flex; flex-flow: row wrap; justify-content: center; align-items: center; gap: 10px 18px; padding: 0 4px; }
+  #drop.hd #shelf { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; scrollbar-gutter: stable; padding: 16px 10px; border: 2px dashed rgba(217,163,91,.45); border-radius: 18px; }
+  :root.light #drop.hd #shelf { border-color: rgba(150,95,30,.45); } #drop.hd.over #shelf { border-color: var(--accent); background: rgba(217,163,91,.07); }
+  #toTop { position: absolute; right: 19px; bottom: 16px; z-index: 3; width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; background: var(--accent); color: var(--on); box-shadow: 0 4px 16px rgba(0,0,0,.4); } #toTop:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); } #toTop[hidden], #drop:not(.hd) #toTop { display: none; }
+  #drop.hd #topBar > svg { width: 56px; height: 50px; } #drop.hd h1 svg { width: 200px !important; margin: 0 !important; } #drop.hd #topBar > .brand { margin-left: -6px; text-align: left; }
+  #drop.hd .tagline { margin-top: 4px; font-size: 12.5px; } #drop.hd #topBar > .pickline { display: none; } #drop.hd #topBar > #chooseBtn { margin-left: 8px; }
+  #drop.hd #topBar > .bindPick { order: 1; position: relative; margin-left: 10px; } #drop.hd #topBar > .bindPick::before { content: ''; position: absolute; left: -15px; top: 12px; bottom: 12px; width: 1px; background: var(--edge); } @media (max-width: 800px) { #drop.hd #topBar > .bindPick::before { display: none; } }
+  #topEnd { display: contents; } #drop.hd #topBar > #topEnd { order: 3; margin-left: auto; display: flex; align-items: center; gap: 12px; } #drop.hd #themeBtn2 { position: static; }
+  @media (max-width: 1080px) { #drop.hd #topBar { gap: 10px 8px; } #drop.hd h1 svg { width: 175px !important; } #drop.hd #privRow { padding: 0 10px; gap: 8px; } #drop.hd #topBar > #topEnd { gap: 6px; } }
+  #drop.hd #topBar > .bindPick button, #drop.hd #topBar > #chooseBtn { min-height: 40px; } #drop.hd #privRow { margin-top: 0; padding: 0 14px; min-height: 50px; } #drop.hd #privRow small { display: none; }
+  /* The tabs and search share the logo's row when there is room, and have a row of their own when there is not */
+  #drop.hd #recents { margin: 0 0 20px; max-width: none; align-items: stretch; } #drop.hd #fixBar { align-self: center; } #drop.hd .rh { order: 4; flex: 0 0 100%; }
+  @media (min-width: 1860px) { body:not(.loaded) #drop.hd .rh { order: 2; flex: 1 1 740px; min-width: 0; flex-wrap: nowrap; } body:not(.loaded) #drop.hd #findWrap { min-width: 300px; } }
+  @media (min-width: 2010px) { body.loaded #drop.hd .rh { order: 2; flex: 1 1 740px; min-width: 0; flex-wrap: nowrap; } body.loaded #drop.hd #findWrap { min-width: 300px; } }
+  #drop.lib .hint { display: none; } 
+  #drop.hd #libClose { position: static; }
   #drop.lib #recentList { display: none; }
   #findWrap { display: flex; align-items: center; gap: 4px; flex: 0 1 560px; min-width: min(400px, 92vw); height: 48px; box-sizing: border-box; margin-left: 12px; padding: 0 5px 0 14px; color: var(--muted); background: var(--bar); border: 1px solid var(--edge); border-radius: 12px; } #findWrap[hidden] { display: none; } #findWrap > svg { flex: none; } :root.light #findWrap { box-shadow: 0 1px 3px rgba(0,0,0,.10); }
-  #findWrap:has(#libFind:focus) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); } #recents .rh #libFind { flex: 1; min-width: 0; width: auto; height: 40px; padding: 0 8px; font: inherit; font-size: 14px; color: var(--ink); background: none; border: 0; outline: 0; cursor: text; }
+  #findWrap:has(#libFind:focus) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); } #topBar .rh #libFind { flex: 1; min-width: 0; width: auto; height: 40px; padding: 0 8px; font: inherit; font-size: 14px; color: var(--ink); background: none; border: 0; outline: 0; cursor: text; }
   #libMode { display: flex; gap: 3px; padding-left: 6px; border-left: 1px solid var(--edge); } #libMode button { min-height: 36px; padding: 4px 13px; font-size: 13.5px; }
-  #recents .rh #clearLink { position: relative; margin-left: 14px; padding: 8px 10px; font-size: 13.5px; } #clearLink::before { content: ''; position: absolute; left: -8px; top: 5px; bottom: 5px; width: 1px; background: var(--edge); }
+  #topBar .rh #clearLink { position: relative; margin-left: 14px; padding: 8px 10px; font-size: 13.5px; } #clearLink::before { content: ''; position: absolute; left: -8px; top: 5px; bottom: 5px; width: 1px; background: var(--edge); }
   #libFind:focus { outline: 2px solid var(--accent); outline-offset: -1px; } #libFind::placeholder { color: var(--muted); }
   #libPane { display: flex; gap: 26px; align-items: flex-start; width: min(100%, 2400px); margin: 0 auto; padding: 0 12px; }
-  #libTree { flex: none; width: 262px; max-height: calc(100vh - 190px); overflow-y: auto; position: sticky; top: 0; background: var(--bar); border-radius: 14px; padding: 10px; scrollbar-width: thin; scrollbar-color: var(--sb) transparent; }
+  #libTree { flex: none; width: 262px; max-height: calc(var(--shelf, 100vh) - 32px); overflow-y: auto; position: sticky; top: 0; background: var(--bar); border-radius: 14px; padding: 10px; scrollbar-width: thin; scrollbar-color: var(--sb) transparent; }
   :root.light #libTree { box-shadow: 0 1px 3px rgba(0,0,0,.10); }
   .lrow { position: relative; display: flex; } .lrow > .f { flex: 1; min-width: 0; min-height: 40px; gap: 10px; padding-right: 10px; text-align: left; } .lrow > .f svg { flex: none; } .lrow > .f.on { background: var(--accent); color: var(--on); font-weight: 600; }
   .lrow .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .lrow .c { font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -409,6 +423,8 @@
   body.private .nopriv, body.shared #privRow { display: none !important; }
   #privTag { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--acct); border: 1px solid var(--accent); border-radius: 9px; padding: 4px 12px; white-space: nowrap; }
   #privRow { display: flex; align-items: center; gap: 13px; text-align: left; margin-top: 8px; padding: 9px 15px; background: var(--bar); border: 1px solid var(--popedge); border-radius: 12px; color: var(--ink); cursor: pointer; }
+  #privRow { position: relative; } #privTip { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: min(330px, 80vw); padding: 12px 15px; background: var(--pop); border: 1px solid var(--popedge); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.35); font-size: 13.5px; line-height: 1.45; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .15s, visibility .15s; }
+  #privRow:hover #privTip, #privRow:has(input:focus-visible) #privTip { opacity: 1; visibility: visible; transition-delay: .25s; }
   #privRow.on { border-color: var(--accent); } #privRow.on > svg { color: var(--acct); }
   #privRow b { display: block; font-size: 14px; font-weight: 600; } #privRow small { font-size: 12.5px; color: var(--muted); }
   #privRow input { appearance: none; flex: none; width: 42px; height: 24px; margin: 0 0 0 6px; border-radius: 12px; background: var(--edge2); position: relative; cursor: pointer; transition: background .15s; }

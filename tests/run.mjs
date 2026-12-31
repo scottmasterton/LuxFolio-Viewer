@@ -33,7 +33,7 @@ async function start(name) {
   for (const d of [site, dl]) fs.mkdirSync(d); fs.copyFileSync(VIEWER, path.join(site, 'viewer.html')); fs.writeFileSync(path.join(site, 'blank.html'), '<!doctype html><title>blank</title>');
   const srv = http.createServer((q, r) => fs.readFile(path.join(site, path.basename(new URL(q.url, 'http://x').pathname)), (e, b) => { r.writeHead(e ? 404 : 200, { 'content-type': 'text/html' }); r.end(e ? '' : b); })).listen(0, '127.0.0.1');
   await new Promise(r => srv.once('listening', r));
-  const ch = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--window-size=1500,950', '--user-data-dir=' + prof, 'about:blank'], { stdio: 'ignore' }), gone = new Promise(r => ch.once('exit', r));
+  const ch = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--disable-component-update', '--disable-background-networking', '--window-size=1500,950', '--user-data-dir=' + prof, 'about:blank'], { stdio: 'ignore' }), gone = new Promise(r => ch.once('exit', r));
   const port = await until(() => { try { return fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch { return 0; } }, 'the browser to start');
   const api = `http://127.0.0.1:${port}/json/`, web = `http://127.0.0.1:${srv.address().port}/`;
   async function open(url) {
@@ -162,7 +162,7 @@ const TESTS = {
     const small = path.join(b.dir, 'Small.pdf'), big = path.join(b.dir, 'Big.pdf'); makePdf(small, 6); makePdf(big, 2, 351 * 1048576); const p = await b.open(b.web + 'viewer.html'), go = () => p.run(() => { document.getElementById('toast').textContent = ''; document.getElementById('shareBtn').click(); });
     await p.pdf(small); await go(); const f = await until(() => fs.readdirSync(b.dl).find(x => x.endsWith('.html')), 'the copy to be saved'); await sleep(300);
     const c = await b.open(pathToFileURL(path.join(b.dl, f)).href); await until(() => c.run("document.body.classList.contains('shared') && document.getElementById('pageCount').textContent === 'of 6'"), 'the copy to open with its pages'); check(!await c.run("document.body.innerText.includes('Where is this PDF')"), 'nothing about folders in the copy'); await c.close();
-    await p.run(() => document.getElementById('guideBtn').click()); await until(() => p.run("document.querySelector('#coverLayer iframe') && !document.getElementById('coverLayer').className && document.querySelector('#coverLayer iframe').contentDocument.body.classList.contains('loaded')"), 'the Guide to open'); await p.run(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' })));
+    await p.run(() => document.getElementById('guideBtn').click()); await until(() => p.run("document.querySelector('#coverLayer iframe') && !document.getElementById('coverLayer').className && document.querySelector('#coverLayer iframe').contentDocument?.body?.classList.contains('loaded')"), 'the Guide to open'); await p.run(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' })));
     await p.pdf(big); await go(); await until(async () => (await p.toast()).startsWith('Too big'), 'a PDF that is too big to be refused'); check(fs.readdirSync(b.dl).length === 1, 'no empty copy was saved');
   }
 };

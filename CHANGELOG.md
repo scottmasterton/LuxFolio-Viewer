@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.22.1 – 31 December 2026
+
+- **Choose PDF** now comes straight after the logo, with Magazine and Book to its right, and **Private reading** is at the right-hand end of the row
+- Hold the mouse over **Private reading** to see what it does
+- The opening screen no longer has a strip along the top with a second, smaller logo. The light and dark button is now beside **Private reading**
+- On a wide screen, the tabs and search sit in the same row as the logo, so covers start higher up
+- The logo, buttons, tabs and search now stay at the top of the opening screen, above the dotted line, and only the covers scroll. Once you are well down the list, an arrow at the bottom right goes back to the top
+
 ## 1.22.0 – 31 December 2026
 
 Where every PDF is, a review of notes, and a faster LuxFolio.
