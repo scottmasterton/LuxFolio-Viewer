@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.23.0 – 31 December 2026
+
+- LuxFolio can now also be put on a web address, installed from there as an app, and opened with no internet. PDFs still stay on the computer. The single file works as before
+- The web version stops asking for permission to use your folders once you choose **Allow on every visit**, which a file opened from disk cannot do
+- On a touch screen, pinch with two fingers to zoom towards that spot, and move the page as you do. Pinch right in to go back to the whole page
+- Settings is much shorter: Recent list, Folders, Guide and Privacy are folded away until you click them, one open at a time. Folders opens by itself when it needs you
+- **L** switches between light and dark on the opening screen too, not only while reading
+- A note written after others were deleted on a computer whose clock is ahead is no longer mistaken for one of the deleted ones
+- **Where is this PDF?** finds a PDF added to your folders since LuxFolio last looked through them
+- Choosing Cancel when asked whether a PDF is a newer version opens it at its start, not at the page you wanted in the old one
+- The guide has a new page about the app, the single file and private reading
+- `python build.py` makes the web version in `docs`, which GitHub Pages can serve
+
 ## 1.22.1 – 31 December 2026
 
 - **Choose PDF** now comes straight after the logo, with Magazine and Book to its right, and **Private reading** is at the right-hand end of the row

@@ -5,3 +5,5 @@ dist/* -text linguist-generated
 *.png binary
 *.pdf binary
 *.wasm binary
+docs/** -text
+src/web/** text eol=lf

@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "LuxFolio Viewer",
+  "short_name": "LuxFolio",
+  "description": "Read any PDF as a magazine or a book, with pages that really turn. Your PDFs stay on your computer.",
+  "lang": "en-GB",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1b1613",
+  "theme_color": "#1b1613",
+  "icons": [
+    { "src": "icon.png", "sizes": "1024x1024", "type": "image/png" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

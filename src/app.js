@@ -1040,8 +1040,9 @@ async function openRecent(rec, page, q) {
       return;
     }
     const file = await h.getFile(), k = 'fbanim:' + file.name + ':' + file.size;
-    const sure = k === rec.key || priv || !!rec.path && !!dirs[+idOf(rec.path)] && await pathIn(h) === bare(rec.path);   // the same place in the folders
-    if (k !== rec.key && !priv && (sure || confirm('LuxFolio found a “' + file.name + '” in another folder' + (await pathIn(h) ? ' (' + placeOf(upOf(full(await pathIn(h)))) + ')' : '') + ', but it is not the same size as the one you had.\n\nIs it a newer version of the same PDF? Choose OK to carry your page, rating and notes over to it, or Cancel to just open it.'))) await moveRec(rec.key, k);   // the PDF has been saved again since: carry the place over to the new version
+    const here = k === rec.key || priv ? '' : await pathIn(h), sure = !!rec.path && !!dirs[+idOf(rec.path)] && here === bare(rec.path);   // the same place in the folders
+    if (k !== rec.key && !priv) if (sure || confirm('LuxFolio found a “' + file.name + '” in another folder' + (here ? ' (' + placeOf(upOf(full(here))) + ')' : '') + ', but it is not the same size as the one you had.\n\nIs it a newer version of the same PDF? Choose OK to carry your page, rating and notes over to it, or Cancel to just open it.')) await moveRec(rec.key, k);   // the PDF has been saved again since: carry the place over to the new version
+      else goAfter = null;   // another PDF: the page asked for was in the old one
     await openFile(file, h);
   } catch (e) { toast('Could not open that file'); console.warn(e); }
 }
@@ -1345,7 +1346,7 @@ function drawLib() {
   $('dupBtn').hidden = !dups || deep; $('dupBtn').textContent = libDup ? 'Back to all PDFs' : 'Duplicates (' + dups + ')'; $('dupBtn').setAttribute('aria-pressed', libDup); if (libDup) { $('libName').textContent = 'Duplicates'; $('libCount').textContent = ''; $('libSortL').hidden = $('rateF').hidden = true; list = []; }
   const grid = $('libGrid'); if (libSee) libSee.disconnect(); grid.innerHTML = ''; grid.classList.toggle('inside', deep || libDup);
   const says = [], tell = (text, ...btns) => says.push([text, btns]), lost = lostDirs(), again = lost.map(i => ['Choose “' + dirName(i) + '”…', () => useFolder(i)]);
-  if (!ids.length && !lost.length) tell('Choose the main folder you keep your PDFs in, and everything in it will appear here, sorted into your own folders. You can add more folders in Settings.', ['Choose your PDF folder…', () => useFolder()]);
+  if (!ids.length && !lost.length) tell('Choose the main folder you keep your PDFs in, and everything in it will appear here, sorted into your own folders. You can add more under Folders in Settings.', ['Choose your PDF folder…', () => useFolder()]);
   else if (lost.length) tell('LuxFolio used to look in ' + quoted(lost) + '. Choose ' + (lost.length > 1 ? 'them' : 'it') + ' again to see those PDFs here.', ...again);
   if (libAsk.length) tell('The browser needs your permission to look in ' + quoted(libAsk) + (n ? ' for anything new.' : '.'), ['Look in ' + (libAsk.length > 1 ? 'my PDF folders' : '“' + dirName(libAsk[0]) + '”'), () => openLib(true)]);
   if (libGone.length) tell(quoted(libGone) + ' can’t be reached just now. Check that the drive is connected, or that its cloud app is running.');
@@ -1416,9 +1417,10 @@ $('whereX').onclick = () => $('whereDlg').close();
 async function whereIs(rec) {
   await loadLib(); const box = $('whereList'), again = () => whereIs(rec).catch(console.error); box.innerHTML = ''; $('winBox').hidden = true; $('whereHd').textContent = rec.title || niceName(rec.name);
   const say = t => { const d = document.createElement('p'); d.textContent = t; box.append(d); }, mine = copiesOf(rec.key), size = sizeOf(rec), low = rec.name.toLowerCase();
+  const at = mine.length || rec.path && dirs[+idOf(rec.path)] ? rec.path : await pathIn(rec.handle);   // it may be newer than the last look through the folders
   if (mine.length) { if (mine.length > 1) say('There are ' + mine.length + ' copies, with the same name and size:'); for (const x of mine) box.append(placeRow(x, true, again)); }
-  else if (rec.path && dirs[+idOf(rec.path)]) box.append(placeRow({ key: rec.key, name: rec.name, path: full(rec.path) }, true, again));
-  else say('“' + rec.name + '” is not in the PDF folders LuxFolio looks in' + (rec.handle ? '. It was opened from somewhere else, and the browser does not say where.' : ' on this computer.') + (dirIds().length < DIRMAX ? ' If you add its folder in Settings, LuxFolio can show you.' : ''));
+  else if (at && dirs[+idOf(at)]) box.append(placeRow({ key: rec.key, name: rec.name, path: full(at) }, true, again));
+  else say('“' + rec.name + '” is not in the PDF folders LuxFolio looks in' + (rec.handle ? '. It was opened from somewhere else, and the browser does not say where.' : ' on this computer.') + (dirIds().length < DIRMAX ? ' If you add its folder under Folders in Settings, LuxFolio can show you.' : ''));
   const twins = lib.items.filter(x => x.key !== rec.key && sizeOf(x) === size), others = lib.items.filter(x => x.key !== rec.key && x.name.toLowerCase() === low && sizeOf(x) !== size);
   if (twins.length) { say('Exactly the same size under another name, so probably the same PDF:'); for (const x of twins) box.append(placeRow(x, true, again)); }
   if (others.length) { say('The same name but another size, so probably another version:'); for (const x of others) box.append(placeRow(x, true, again)); }
@@ -1775,6 +1777,14 @@ function keepKnown(docs, known, gone) {
   }
   return out;
 }
+// A note written here after others were deleted on a computer whose clock is ahead would look older than the deletion, and be
+// taken for one of the deleted ones later. So it is dated just after, unless what is in the file is newer still.
+function afterGone(sent, gone, docs) {
+  return Object.fromEntries(Object.entries(sent).map(([id, q]) => {
+    const i = id.lastIndexOf('\n'), k = id.slice(0, i), w = own(docs, k) && docs[k].pages[id.slice(i + 1)], t = Math.max(gone.w, gone.d[goneId(id)] || 0);
+    return [id, q.x || q.at > t || w && w.at > q.at ? q : { ...q, at: t + 1 }];
+  }));
+}
 function nextGone(gone, was, sent, docs, wipe) {
   const g = { w: gone.w, d: { ...gone.d } };
   if (wipe) { g.w = Math.max(Date.now(), ...was.flatMap(x => Object.values(x).flatMap(d => Object.values(d.pages).map(q => q.at)))); g.d = {}; }
@@ -2094,8 +2104,9 @@ function syncNotes(ask, wipeNotes) {
     if (got && got.i) nb.i = got.i; else if (!nb.i) nb.i = Math.random().toString(36).slice(2, 12);
     keepNotes();
     if (got && !wipeNotes) { extra = await extraCopies(got.i); for (const x of extra) got = foldIn(got, x.d, x.at > nfileAt); }
-    freshNotes(); const sent = { ...nb.p }, gone = got ? got.gn : tidyGone(null);
-    const docs = wipeNotes ? {} : mergeNotes(got ? keepKnown(got.docs, nb.c, gone) : nb.c, sent);   // a file that has gone missing, or gone back to an older copy, is made good from ours
+    freshNotes(); const gone = got ? got.gn : tidyGone(null), base = got ? keepKnown(got.docs, nb.c, gone) : nb.c;
+    if (!wipeNotes) { nb.p = afterGone(nb.p, gone, base); keepNotes(); }   // kept here too, so that words typed while this is being saved are dated later still
+    const sent = { ...nb.p }, docs = wipeNotes ? {} : mergeNotes(base, sent);   // a file that has gone missing, or gone back to an older copy, is made good from ours
     const GN = nextGone(gone, [got ? got.docs : {}, nb.c], sent, docs, wipeNotes);
     const L = await localLib(), G = got && got.lib, M = mergeLib(L, G || {}, G ? nb.b : {});
     if (got) takeBase(got.ad);
@@ -2551,7 +2562,7 @@ function letGo(vis) {
   book.forEach((P, i) => {
     if (!P.rendered || P.rendering || i >= vis[0] - 10 && i <= vis[vis.length - 1] + 10) return;
     stopVideos(P); clearTimeout(P.settleT); P.el.querySelectorAll('.plink, .phbtn').forEach(x => x.remove()); for (const c of P.inner.querySelectorAll('canvas')) c.width = c.height = 0;
-    P.inner.innerHTML = ''; P.full = P.nolift = P.sharp = null; P.sharpRes = 0; P.images = []; P.sprites = []; P.played = P.rendered = false;
+    P.inner.innerHTML = '<div class="loading">…</div>'; P.full = P.nolift = P.sharp = null; P.sharpRes = 0; P.images = []; P.sprites = []; P.played = P.rendered = false;
     const doc = pdf.raw || pdf, o = pdf.map ? pdf.map[P.n - 1].o : P.n; doc.getPage(o).then(p => p.cleanup()).catch(() => {});
   });
 }
@@ -3161,7 +3172,7 @@ async function saveShareable() {
   // Only what a reader needs: no file names, no history, no searches, no reading position.
   const clean = JSON.parse(JSON.stringify(settings));
   delete clean.at; for (const p of Object.values(clean.pics)) { if (p.video) { p.video.name = p.video.pano ? 'Panorama' : 'Video'; delete p.video.v; } if (p.slides) { delete p.slides.names; delete p.slides.v; } }
-  if (lost && !confirm(lost + (lost === 1 ? ' video or slideshow picture' : ' videos or slideshow pictures') + ' could not be found or read, so the copy would be without ' + (lost === 1 ? 'it' : 'them') + '. Choosing your LuxFolio folder in Settings may bring ' + (lost === 1 ? 'it' : 'them') + ' back. Make the copy anyway?')) return;
+  if (lost && !confirm(lost + (lost === 1 ? ' video or slideshow picture' : ' videos or slideshow pictures') + ' could not be found or read, so the copy would be without ' + (lost === 1 ? 'it' : 'them') + '. Choosing your LuxFolio folder under Folders in Settings may bring ' + (lost === 1 ? 'it' : 'them') + ' back. Make the copy anyway?')) return;
   const data = { theme, name: safeName(docTitle) + '.pdf', backCover: $('backCover').checked, finish, binding, cloth, backing, pages: pageMode, photo: photoOn, sound: soundOn, auto: { every: autoEvery, loop: autoLoop }, settings: clean, split, videos, slides, pdf: toB64(pdfBytes) };
   const tag = '<script id="embedded" type="application/json">' + JSON.stringify(data).replace(/</g, '\\u003c') + '<\/script>\n';
   const close = '</' + 'body>', pos = SOURCE.lastIndexOf(close);
@@ -3362,8 +3373,15 @@ $('soundBtn').onclick = () => { setSound(!soundOn); if (soundOn) { lastTurn = 0;
 $('autoBtn').onclick = () => setAuto(!auto);
 $('autoEvery').onchange = e => { autoEvery = Math.max(2, Math.min(120, +e.target.value || 6)); e.target.value = autoEvery; setPref('autoEvery', autoEvery); armAuto(); };
 $('autoLoop').onchange = e => { autoLoop = e.target.checked; setPref('autoLoop', autoLoop ? '1' : '0'); };
+// Parts of Settings that are only needed now and then are folded away. They share a name, so the browser keeps only one open. Folders unfolds by itself when it needs you.
+let unfolded = false;
+const foldersNeedYou = () => !!nb.i && !ndir || !!nproblem || inDownloads() || noHandle && lostDirs().length > 0;
+for (const d of document.querySelectorAll('#menu details.sect')) d.querySelector('summary').onclick = () => { if (!d.open) setTimeout(() => { const m = $('menu'), t = d.getBoundingClientRect(), r = m.getBoundingClientRect(); if (t.top < r.top) m.scrollTop += t.top - r.top - 6; else if (t.bottom > r.bottom) m.scrollTop += Math.min(t.bottom - r.bottom + 12, t.top - r.top - 6); }); };
 function showMenu(on) {
   $('menu').hidden = !on;
+  if (on) {
+    if (foldersNeedYou()) { if (!$('foldSect').open) $('foldSect').open = unfolded = true; } else if (unfolded) $('foldSect').open = unfolded = false;
+  }
   if (on) {   // open right above its button, wherever that is on the screen
     const b = $('menuBtn').getBoundingClientRect(), w = $('menu').offsetWidth;
     $('menu').style.right = 'auto'; $('menu').style.left = Math.max(12, Math.min(innerWidth - w - 12, b.left + b.width / 2 - w / 2)) + 'px'; $('menu').style.bottom = innerHeight - b.top + 10 + 'px';
@@ -3399,7 +3417,7 @@ $('clrGo').onclick = async () => {
   if (left) { toast((lc || (p && !hid) ? 'Only the rest was cleared. ' : 'Nothing was cleared. ') + 'Your LuxFolio file could not be reached, so its contents are still there.'); if (p || lc) setTimeout(() => location.reload(), 2600); return; }
   if (w || p || lc) location.reload(); else toast([h, f, nt, rt].filter(Boolean).length > 1 ? 'Cleared' : nt ? 'Bookmarks and notes cleared' : f ? 'Favourites cleared' : rt ? 'Ratings cleared' : 'History cleared');   // start afresh, so nothing still open can be saved back
 };
-$('rememberOn').onchange = async e => { remember = e.target.checked; setPref('remember', remember ? '1' : '0'); if (!remember) { await clearHistory(true).catch(console.error); if (nb.i) { listsChanged(); await syncNotes(true); if (!nproblem) await dropBackups(); } toast(nb.i && (nproblem || !ndir) ? 'History cleared here. Choose your LuxFolio folder in Settings to clear it from the file too.' : 'History cleared, and nothing more will be remembered'); } else { histPaused = false; savePage(+$('pageInput').value); } };
+$('rememberOn').onchange = async e => { remember = e.target.checked; setPref('remember', remember ? '1' : '0'); if (!remember) { await clearHistory(true).catch(console.error); if (nb.i) { listsChanged(); await syncNotes(true); if (!nproblem) await dropBackups(); } toast(nb.i && (nproblem || !ndir) ? 'History cleared here. Choose your LuxFolio folder under Folders in Settings to clear it from the file too.' : 'History cleared, and nothing more will be remembered'); } else { histPaused = false; savePage(+$('pageInput').value); } };
 $('zoomBtn').onclick = () => showZoom(!zooming);
 $('recN').value = recN; $('recFill').checked = recFill; $('recN').disabled = recFill;
 $('recN').oninput = e => { const v = Math.round(+e.target.value); if (!(v >= 1)) return; recN = Math.min(RECMAX, v); setPref('recN', recN); fitRecents(); };
@@ -3422,18 +3440,47 @@ const onControls = t => t.closest && t.closest('#zoomBar, .navArrow, #drop, .pan
 for (const ev of ['mousedown', 'touchstart']) $('stage').addEventListener(ev, e => { if (zooming && zoom > 1 && !onControls(e.target)) e.stopPropagation(); }, { capture: true, passive: true });
 for (const ev of ['mousemove', 'touchmove']) window.addEventListener(ev, e => { if (zooming && zoom > 1) e.stopPropagation(); }, { capture: true, passive: true });
 let pan = null, panned = false;
+// Two fingers zoom, towards the point between them, and move the page as they go. pinched stays set until every finger is
+// off, and hides them all from the page-turn library, so that no page turns at the end of it.
+const fingers = new Map(); let pinch = null, pinched = false;
+const between = () => { const [a, b] = fingers.values(); return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+function pinchStart() {
+  pinch = { ...between(), z: zoom }; pinched = panned = true; pan = null; $('stage').classList.remove('panning');
+  // the library has already seen the first finger: have it forget it, and put back a page that has begun to lift
+  if (flip.ui) flip.ui.touchPoint = null; if (flip.getState() === 'user_fold') flip.getFlipController().stopMove(); flip.userStop({ x: 0, y: 0 }, true);
+}
+function pinchMove() {
+  const m = between(), r = $('stage').getBoundingClientRect();
+  if (!zooming) { if (m.d - pinch.d < 12) return; showZoom(true, 1.01); pinch = { ...m, z: zoom }; }
+  const w = $('bookWrap'), ox = r.left + w.offsetLeft, oy = r.top + w.offsetTop; if (pinch.u == null) { pinch.u = (pinch.x - ox - zx) / zoom; pinch.v = (pinch.y - oy - zy) / zoom; }   // the spot being held
+  zx += m.x - pinch.x; zy += m.y - pinch.y; pinch.x = m.x; pinch.y = m.y;
+  zoomTo(pinch.z * m.d / pinch.d, m.x - r.left, m.y - r.top);
+  // pages are kept in the middle while they still fit, which moves the spot a little: ease it back under the fingers
+  zx += (m.x - ox - pinch.u * zoom - zx) * .3; zy += (m.y - oy - pinch.v * zoom - zy) * .3; zoomMove(false);
+}
+function fingerUp(id) {
+  if (!fingers.delete(id) || !pinch || fingers.size > 1) return;
+  pinch = null; if (zooming && zoom < 1.05) { showZoom(false); return; }
+  const [f] = fingers; if (f && zooming) pan = { id: f[0], x: f[1].x, y: f[1].y, zx, zy };   // the finger still down carries on moving the page
+}
+for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) window.addEventListener(ev, e => { if (!pinched) return; e.stopPropagation(); if (!e.touches.length) pinched = false; }, { capture: true, passive: true });
 $('stage').addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' && flip && !onControls(e.target)) {
+    if (e.isPrimary) { fingers.clear(); pinch = null; pinched = false; }
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (fingers.size === 2) pinchStart(); if (fingers.size > 1) return;
+  }
   panned = false;
   if (!zooming || zoom <= 1 || e.button || onControls(e.target)) return;
   pan = { id: e.pointerId, x: e.clientX, y: e.clientY, zx, zy };
 }, true);
 $('stage').addEventListener('pointermove', e => {
+  if (fingers.has(e.pointerId)) { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch) { pinchMove(); return; } }
   if (!pan || e.pointerId !== pan.id) return;
   const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
   if (!panned) { if (Math.hypot(dx, dy) < 5) return; panned = true; $('stage').classList.add('panning'); try { $('stage').setPointerCapture(pan.id); } catch (x) {} }
   zx = pan.zx + dx; zy = pan.zy + dy; zoomMove(false);
 }, true);
-for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { pan = null; $('stage').classList.remove('panning'); }, true);
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, e => { pan = null; $('stage').classList.remove('panning'); fingerUp(e.pointerId); }, true);
 $('stage').addEventListener('click', e => { if (panned) { panned = false; e.stopPropagation(); e.preventDefault(); } }, true);   // a drag is not a click on a link
 $('stage').addEventListener('dragstart', e => e.preventDefault());
 // Full screen. The button changes to show it is on, and while it is on a second way out sits near the top of the
@@ -3552,6 +3599,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('menu').hidden) { showMenu(false); return; }
   if (/^[0-5]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && ae && ae.closest && ae.closest('.rcard') && !shared) { const c = ae.closest('.rcard'); if (c.dataset.key) { setRate(c.dataset.key, +e.key); return; } }
   if (e.key === 'Escape' && !$('rateMenu').hidden) { rateMenu(false); return; }
+  if ((lib || !flip) && /^l$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|SELECT|TEXTAREA/.test(ae.tagName)) { $('themeBtn').click(); return; }   // on the opening screen too
   if (lib) { if (e.key === 'Escape') { if (!$('libHide').hidden) hideAsk(''); else showLibrary(false); } return; }
   if (e.key === 'Escape' && editMode && !zooming && !isFull()) { if (ae && $('panel').contains(ae)) ae.blur(); toggleEdit(true); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && flip) { e.preventDefault(); if (side === 'find') { $('findBox').focus(); $('findBox').select(); } else showSide('find'); return; }
