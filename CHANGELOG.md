@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.22.0 – 31 December 2026
+
+Where every PDF is, a review of notes, and a faster LuxFolio.
+
+- Hold the mouse over a cover to see which folder its PDF is in. The new folder button on each cover, and **Where is this PDF?** in Settings, list every copy with its size and date. Tell LuxFolio once where a PDF folder is in Windows, and it gives the full location to paste into File Explorer
+- **Duplicates** in the Library lists PDFs you have more than once, and versions with the same name but different sizes, and can check that copies are identical. LuxFolio never deletes anything
+- Notes: words written here are no longer lost when another computer's clock is ahead; a bookmark removed while the file is being saved stays removed; joining the notes of two versions of a PDF keeps the words of both; words typed into a note that was deleted elsewhere are kept
+- Notes: a PDF that has been saved again offers to bring its notes across, and **All notes** says when there are notes in PDFs that are not on this computer
+- A different PDF that happens to have the same name no longer takes over the notes, rating and page of a missing one without asking
+- Faster: covers in the lists load as they come into view, pages far from the one you are reading give back their memory, several folders are looked through at once, and the Guide loads later. The LuxFolio file holds smaller covers and is written less often, so OneDrive has much less to send
+- Two computers no longer rewrite the LuxFolio file in turn because they drew the same cover slightly differently
+- A PDF that cannot be read, and a browser with no room left for animations, now say so
+- A folder that cannot be read for a moment no longer makes its PDFs look deleted
+- LuxFolio Viewer is now under the MIT licence
+
 ## 1.21.4 – 30 December 2026
 
 Fixes from a pre-release audit.

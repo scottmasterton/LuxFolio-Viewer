@@ -114,10 +114,55 @@ const TESTS = {
     const A = await b.open(put('Downloads')); check(!await A.run('window.RAN'), 'a notes file in Downloads is not run'); check(await A.run("document.getElementById('ndirSay').textContent.includes('Downloads folder')"), 'Settings says why');
     const B = await b.open(put('Downloads/LuxFolio')); check(await B.run('window.RAN'), 'one in a folder of its own still is'); check((await B.notes()).join() === 'beside', 'and its notes are read');
   },
+  async notes(b) {   // nothing written is ever lost without a word
+    const a = path.join(b.dir, 'a'), c = path.join(b.dir, 'c'); fs.mkdirSync(a); fs.mkdirSync(c); makePdf(path.join(a, 'Doc.pdf'), 6); makePdf(path.join(c, 'Doc.pdf'), 7); const K = 'fbanim:Doc.pdf:' + fs.statSync(path.join(a, 'Doc.pdf')).size;
+    await link(b); let p = await b.open(b.web + 'viewer.html'); await p.pdf(path.join(a, 'Doc.pdf')); await p.note('first words'); await has(p, 'first words', 'the note to reach the file');
+    // a computer whose clock is two days ahead changed it; words written here afterwards still win
+    const ahead = await p.run(() => Date.now() + 2 * 864e5), t = await readFile(p); await p.close(); p = await b.open(b.web + 'blank.html');
+    await writeFile(p, t.replace(/"t":"first words","at":\d+/, '"t":"from the fast clock","at":' + ahead)); await p.close();
+    p = await b.open(b.web + 'viewer.html'); await until(async () => (await p.notes()).join() === 'from the fast clock', 'the change from the other computer'); await p.pdf(path.join(a, 'Doc.pdf'));
+    await p.run(() => document.getElementById('markBtn').click()); await p.run(() => { const x = document.getElementById('noteText'); x.value = 'written here since'; x.dispatchEvent(new Event('input')); document.getElementById('noteDone').click(); });
+    await has(p, 'written here since', 'the newest words to reach the file'); check((await p.notes()).join() === 'written here since', 'the newest words win, got: ' + await p.notes());
+    // removed straight after it was made, while the file is still being written
+    await p.run(() => { document.getElementById('btnBack').click(); }); await sleep(700); await p.run(() => document.getElementById('markBtn').click()); await sleep(60);
+    await p.run(() => document.getElementById('noteDel').click()); await sleep(2500); check((await p.notes()).join() === 'written here since', 'a bookmark removed at once stays removed, got: ' + await p.notes());
+    // the PDF is saved again, so its size changes: its notes are offered, and brought across
+    await p.pdf(path.join(c, 'Doc.pdf')); check((await p.toast()).includes('Another version'), 'the notes of the other version are mentioned, got: ' + await p.toast());
+    await p.run(() => document.getElementById('notesBtn').click()); await p.run(() => [...document.querySelectorAll('#notesList button')].find(x => x.textContent.startsWith('Bring')).click()); await sleep(300);
+    check(await p.run(() => document.querySelector('#notesList .tx').textContent) === 'written here since', 'the note is in the new version'); await until(async () => { const f = await readFile(p); return f.includes('written here since') && !f.includes('"' + K + '":{"title":"Doc","pages"'); }, 'the move to reach the file');
+  },
+  async library(b) {   // where each PDF is, duplicates, and files that cannot be read
+    let p = await b.open(b.web + 'viewer.html');
+    await p.run(async () => {
+      const root = await navigator.storage.getDirectory(), L = await root.getDirectoryHandle('Mags', { create: true }), put = async (path, text) => { const parts = path.split('/'), n = parts.pop(); let d = L; for (const q of parts) d = await d.getDirectoryHandle(q, { create: true }); const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(text); await w.close(); };
+      await put('Cars/One.pdf', '%PDF same'); await put('Old/Deep/One.pdf', '%PDF same'); await put('Old/One (1).pdf', '%PDF same'); await put('Cars/Two.pdf', '%PDF two of them'); await put('Old/Two.pdf', '%PDF two'); await put('Three.pdf', '%PDF three is alone here'); await put('Old/Odd.pdf', '%PDF diff');
+      const db = await new Promise(r => { const q = indexedDB.open('flipbookVideos', 1); q.onsuccess = () => r(q.result); }); await new Promise(r => { const t = db.transaction('v', 'readwrite'); t.objectStore('v').put(L, 'lib|dir'); t.oncomplete = r; });
+    }); await p.close(); p = await b.open(b.web + 'viewer.html'); await p.run(() => document.getElementById('tabLib').click()); await until(() => p.run("document.querySelectorAll('#libGrid .rcard').length === 7"), 'the library');
+    const card = await p.run(() => { const c = [...document.querySelectorAll('#libGrid .rcard')].find(x => x.dataset.path === '1:/Cars/One.pdf'); const o = [c.querySelector('.go').title, c.querySelector('.loc').textContent]; c.querySelector('.loc').click(); return o; });
+    check(card[0].includes('In Mags › Cars') && card[0].includes('In Mags › Old › Deep') && card[1] === '2 copies', 'hovering says where both are, got: ' + card); await until(() => p.run("document.getElementById('whereDlg').open"), 'the window that says where it is');
+    const where = () => p.run(() => [...document.querySelectorAll('#whereList .p')].map(x => x.textContent).join('|')); check((await where()).split('|').length === 4, 'both copies, and two of the same size with other names, got: ' + await where());
+    await p.run(() => document.querySelector('#whereList button').click()); const say = async t => { await p.run(t => { document.getElementById('winPath').value = t; document.getElementById('winGo').click(); }, t); return p.run("document.getElementById('winSay').textContent"); };
+    check((await say('hello')).includes('Windows location'), 'nonsense is refused'); check((await say('D:\\Other')).includes('called “Mags”'), 'the wrong folder is refused'); check(await say('"D:\\PDFs\\Mags\\"') === '', 'the right one is taken');
+    await until(async () => (await where()).split('|').includes('D:\\PDFs\\Mags\\Old\\Deep'), 'full Windows locations'); await p.run(() => document.getElementById('whereX').click());
+    await p.run(() => document.getElementById('dupBtn').click()); const d = await p.run(() => [...document.querySelectorAll('#libGrid .dup')].map(x => x.querySelectorAll('.place').length)); check(d.join() === '4,2', 'four of one size, and two versions of Two.pdf, got: ' + d);
+    const cmp = () => p.run(() => document.querySelector('.cmp').textContent); await p.run(() => document.querySelector('.cmp').click()); await until(async () => (await cmp()).startsWith('Not identical'), 'the odd one of the same size to be noticed');
+    await p.run(async () => { const L = await (await navigator.storage.getDirectory()).getDirectoryHandle('Mags'); await (await L.getDirectoryHandle('Old')).removeEntry('Odd.pdf'); }); await p.run(() => document.getElementById('libFresh').click()); await sleep(900);
+    await p.run(() => document.querySelector('.cmp').click()); await until(async () => (await cmp()).includes('Identical'), 'true copies to be confirmed');
+    check(!(await p.run("Object.keys(localStorage).filter(k => k !== 'fbanim:folders').some(k => localStorage[k].includes('D:'))")), 'the Windows location is kept in one place only');
+    // a file that cannot be read says so
+    await p.run(() => { const f = new File(['x'], 'Gone.pdf'); f.arrayBuffer = () => Promise.reject(new DOMException('x', 'NotReadableError')); const t = new DataTransfer(); Object.defineProperty(t, 'files', { value: [f] }); const e = new Event('drop', { bubbles: true, cancelable: true }); e.dataTransfer = t; document.dispatchEvent(e); });
+    await until(async () => (await p.toast()).includes('could not be read'), 'a message about the unreadable file');
+  },
+  async memory(b) {   // pages far from the one being read are let go, and come back
+    const f = path.join(b.dir, 'Long.pdf'); makePdf(f, 60); const p = await b.open(b.web + 'viewer.html'); await p.pdf(f); const go = n => p.run(n => { const i = document.getElementById('pageInput'); i.value = n; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }, n);
+    const drawn = () => p.run(() => [...document.querySelectorAll('#bookWrap .page')].map((x, i) => x.querySelector('canvas') ? i : -1).filter(i => i >= 0)); await until(async () => (await drawn()).length >= 5, 'the first pages'); await go(40); await until(async () => { const d = await drawn(); return d.length && Math.min(...d) >= 28 && d.includes(39); }, 'the first pages to be let go'); 
+    await go(1); await until(async () => (await drawn()).includes(0), 'the cover to be drawn again'); check(await p.run(() => { const c = document.querySelector('#bookWrap .page canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 4) if (d[i] < 90 && d[i + 3] > 200) return true; return false; }), 'and it has its words on it');
+  },
   async share(b) {
     const small = path.join(b.dir, 'Small.pdf'), big = path.join(b.dir, 'Big.pdf'); makePdf(small, 6); makePdf(big, 2, 351 * 1048576); const p = await b.open(b.web + 'viewer.html'), go = () => p.run(() => { document.getElementById('toast').textContent = ''; document.getElementById('shareBtn').click(); });
     await p.pdf(small); await go(); const f = await until(() => fs.readdirSync(b.dl).find(x => x.endsWith('.html')), 'the copy to be saved'); await sleep(300);
-    const c = await b.open(pathToFileURL(path.join(b.dl, f)).href); await until(() => c.run("document.body.classList.contains('shared') && document.getElementById('pageCount').textContent === 'of 6'"), 'the copy to open with its pages'); await c.close();
+    const c = await b.open(pathToFileURL(path.join(b.dl, f)).href); await until(() => c.run("document.body.classList.contains('shared') && document.getElementById('pageCount').textContent === 'of 6'"), 'the copy to open with its pages'); check(!await c.run("document.body.innerText.includes('Where is this PDF')"), 'nothing about folders in the copy'); await c.close();
+    await p.run(() => document.getElementById('guideBtn').click()); await until(() => p.run("document.querySelector('#coverLayer iframe') && !document.getElementById('coverLayer').className && document.querySelector('#coverLayer iframe').contentDocument.body.classList.contains('loaded')"), 'the Guide to open'); await p.run(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' })));
     await p.pdf(big); await go(); await until(async () => (await p.toast()).startsWith('Too big'), 'a PDF that is too big to be refused'); check(fs.readdirSync(b.dl).length === 1, 'no empty copy was saved');
   }
 };
