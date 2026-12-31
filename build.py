@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Join the parts of LuxFolio Viewer into one offline HTML file.
+"""Join the parts of LuxFolio Viewer into one offline HTML file, and make the web version from it.
 
-    python build.py           build dist/LuxFolio Viewer.html
+    python build.py           build dist/LuxFolio Viewer.html, and the web version in docs
     python build.py --check   only check that the built file is up to date
 
 Needs Python 3.8 or newer and nothing else.
@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "dist" / "LuxFolio Viewer.html"
+WEB = ROOT / "docs"   # GitHub Pages serves this folder
 
 # placeholder in src/app.html -> the file that replaces it
 PARTS = {
@@ -95,15 +96,41 @@ def build():
     return re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: parts[m.group(1)], page).encode("utf-8")
 
 
+def web(page):
+    """The same viewer for a web address, which can be installed as an app and opens without internet.
+    Neither tag gets into shareable copies: app.js leaves out linked files."""
+    text, app = page.decode("utf-8"), WEB / "app"
+    for tag in ("</head>", "</body>"):
+        if text.count(tag) < 1:
+            sys.exit("src/app.html: no " + tag)
+    at = text.index("</head>")
+    text = text[:at] + '<link rel="manifest" href="manifest.webmanifest">\n' + text[at:]
+    at = text.rindex("</body>")
+    text = text[:at] + '<script src="web.js"></script>\n' + text[at:]
+    return {
+        WEB / ".nojekyll": b"",
+        WEB / "index.html": read("src/web/start.html").encode("utf-8"),
+        app / "index.html": text.encode("utf-8"),
+        app / "web.js": read("src/web/web.js").encode("utf-8"),
+        app / "sw.js": read("src/web/sw.js").replace("{{VERSION}}", read("VERSION").strip()).encode("utf-8"),
+        app / "manifest.webmanifest": read("src/web/manifest.webmanifest").encode("utf-8"),
+        app / "icon.png": (ROOT / "assets/LuxFolio icon.png").read_bytes(),
+        app / "icon.svg": read("assets/LuxFolio icon.svg").encode("utf-8"),
+    }
+
+
 def main():
     result = build()
+    files = {OUT: result, **web(result)}
     if "--check" in sys.argv[1:]:
-        if OUT.exists() and OUT.read_bytes() == result:
-            print("Up to date:", OUT.relative_to(ROOT))
+        old = [str(f.relative_to(ROOT)) for f, b in files.items() if not f.exists() or f.read_bytes() != b]
+        if not old:
+            print("Up to date:", OUT.relative_to(ROOT), "and the web version")
             return
-        sys.exit("Out of date. Run: python build.py")
-    OUT.parent.mkdir(exist_ok=True)
-    OUT.write_bytes(result)
+        sys.exit("Out of date: " + ", ".join(old) + ". Run: python build.py")
+    for f, b in files.items():
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b)
     print("Built %s  (version %s, %.1f MB)" % (OUT.relative_to(ROOT), read("VERSION").strip(), len(result) / 1048576))
 
 
