@@ -39,3 +39,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Jost
+
+The lettering on the website only, not in the viewer. Copyright 2020 The Jost Project Authors. <https://github.com/indestructible-type/Jost>
+
+Licensed under the SIL Open Font License 1.1. The full text is in `src/web/site/jost-licence.txt`.

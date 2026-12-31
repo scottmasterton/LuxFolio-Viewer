@@ -24,6 +24,7 @@ PARTS = {
     "PDFJS_WORKER": "vendor/pdf.worker.min.mjs",
     "APP_JS": "src/app.js",
 }
+SITE = ["open.jpg", "hardback.jpg", "thumbnails.jpg", "jost.ttf", "jost-licence.txt"]   # the website's pictures and lettering
 # decoders PDF.js loads only when a PDF needs them (JPEG 2000 and JBIG2 pictures, common in scans)
 WASM = ["vendor/wasm/openjpeg.wasm", "vendor/wasm/jbig2.wasm"]
 # colour management for print PDFs (CMYK and colour profiles): PDF.js's worker downloads these itself, which a page opened
@@ -109,7 +110,11 @@ def web(page):
     text = text[:at] + '<script src="web.js"></script>\n' + text[at:]
     return {
         WEB / ".nojekyll": b"",
-        WEB / "index.html": read("src/web/start.html").encode("utf-8"),
+        # the website, with the single file to download
+        WEB / "index.html": read("src/web/site/index.html").encode("utf-8"),
+        WEB / "logo.svg": read("assets/LuxFolio logo for dark backgrounds.svg").encode("utf-8"),
+        **{WEB / n: (ROOT / "src/web/site" / n).read_bytes() for n in SITE},
+        WEB / "LuxFolio Viewer.html": page,
         app / "index.html": text.encode("utf-8"),
         app / "web.js": read("src/web/web.js").encode("utf-8"),
         app / "sw.js": read("src/web/sw.js").replace("{{VERSION}}", read("VERSION").strip()).encode("utf-8"),

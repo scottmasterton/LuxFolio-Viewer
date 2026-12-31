@@ -7,3 +7,5 @@ dist/* -text linguist-generated
 *.wasm binary
 docs/** -text
 src/web/** text eol=lf
+*.jpg binary
+*.ttf binary
