@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LuxFolio Viewer: your PDF, with pages that really turn</title>
+<meta name="description" content="Open any PDF as a glossy magazine or a hardback book, with pages that really turn. Free, works offline, no account, and your PDFs stay on your computer.">
+<link rel="canonical" href="https://scottmasterton.github.io/LuxFolio-Viewer/">
+<link rel="icon" href="app/icon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="LuxFolio Viewer">
+<meta property="og:description" content="Your PDF, with pages that really turn. Free, and works offline.">
+<meta property="og:url" content="https://scottmasterton.github.io/LuxFolio-Viewer/">
+<meta property="og:image" content="https://scottmasterton.github.io/LuxFolio-Viewer/open.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+@font-face { font-family: Jost; src: url(jost.ttf); font-display: swap; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: #1b1613; color: #efe6dc; font: 19px/1.55 Jost, "Century Gothic", sans-serif; }
+h1, h2, h3, p { margin: 0; }
+h1, h2 { font-weight: 400; text-wrap: balance; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; text-underline-offset: 3px; }
+a:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; border-radius: 4px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: 32px; padding-right: 32px; }
+.row { display: flex; flex-wrap: wrap; gap: 40px 72px; }
+.button { display: inline-block; font-weight: 600; text-decoration: none; padding: 14px 28px; border-radius: 10px; }
+header { padding-top: 28px; padding-bottom: 28px; display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; justify-content: space-between; }
+header img { width: 220px; }
+nav { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+nav a { text-decoration: none; padding: 10px 0; }
+nav a:hover { text-decoration: underline; }
+.top { padding-top: 56px; padding-bottom: 88px; }
+.top .row { gap: 28px 64px; align-items: flex-end; justify-content: space-between; margin-bottom: 48px; }
+h1 { flex: 1 1 520px; min-width: 0; max-width: 700px; font-size: clamp(42px, 6vw, 76px); line-height: 1.04; letter-spacing: -.015em; }
+.lead { flex: 1 1 320px; min-width: 0; max-width: 400px; color: #d3c7ba; }
+.lead .button { margin-top: 22px; background: #d9a35b; color: #1b1613; }
+.top > img { width: 100%; border-radius: 14px; box-shadow: 0 0 0 1px #3c322b, 0 30px 70px rgba(0,0,0,.45); }
+#features { background: #f4efe8; color: #2a221c; padding: 104px 0; }
+#features .wrap { display: grid; gap: 104px; }
+#features .row { align-items: center; }
+#features .flip { flex-wrap: wrap-reverse; }
+#features .row > div { flex: 1 1 340px; min-width: 0; display: grid; gap: 16px; }
+#features .row p { max-width: 46ch; }
+#features .row > img { flex: 1 1 480px; min-width: 0; border-radius: 12px; }
+#features h2 { font-size: clamp(34px, 4vw, 42px); line-height: 1.12; }
+.three { margin-top: 36px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 32px 48px; }
+.three div { border-top: 2px solid #2a221c; padding-top: 18px; }
+h3 { font-size: 24px; font-weight: 600; margin-bottom: 6px; }
+#privacy { padding-top: 112px; padding-bottom: 112px; }
+#privacy h2, #get h2 { font-size: clamp(36px, 4.6vw, 56px); line-height: 1.08; }
+#privacy h2 { flex: 1 1 380px; min-width: 0; }
+#privacy div { flex: 1 1 400px; min-width: 0; display: grid; gap: 18px; color: #d3c7ba; }
+#get { background: #d9a35b; color: #1b1613; padding: 88px 0; }
+#get .row > div { flex: 1 1 380px; min-width: 0; display: grid; gap: 20px; justify-items: start; }
+#get .free { font-size: 22px; }
+#get .button { background: #1b1613; color: #f4efe8; }
+#get .small { font-size: 17px; }
+ol { flex: 1 1 400px; min-width: 0; margin: 0; padding-left: 28px; display: grid; gap: 16px; align-content: start; font-size: 21px; }
+li { padding-left: 8px; }
+footer { padding-top: 40px; padding-bottom: 56px; display: flex; flex-wrap: wrap; gap: 12px 32px; justify-content: space-between; color: #b9ac9e; font-size: 17px; }
+@media (max-width: 600px) {
+  .wrap { padding-left: 20px; padding-right: 20px; }
+  .top { padding-top: 24px; padding-bottom: 56px; }
+  #features, #get { padding: 64px 0; }
+  #features .wrap { gap: 64px; }
+  #features .row > div, #features .row > img, #privacy h2, #privacy div, #get .row > div, ol { flex-basis: 100%; }
+  #privacy { padding-top: 72px; padding-bottom: 72px; }
+}
+</style>
+</head>
+<body>
+<header class="wrap">
+<img src="logo.svg" width="3179" height="640" alt="LuxFolio Viewer">
+<nav aria-label="Main">
+<a href="#features">What it does</a>
+<a href="#privacy">Privacy</a>
+<a href="#get">Get it</a>
+</nav>
+</header>
+
+<main>
+<section class="wrap top">
+<div class="row">
+<h1>Your PDF, with pages that really turn</h1>
+<div class="lead">
+<p>Open any PDF as a glossy magazine or a hardback book. It works offline, there is no account, and your PDFs stay on your computer.</p>
+<a class="button" href="#get">Get LuxFolio</a>
+</div>
+</div>
+<img src="open.jpg" width="1920" height="1200" alt="LuxFolio showing a photo book open at a two-page spread, with a sunset filling the left page and a 360° panorama on the right">
+</section>
+
+<section id="features">
+<div class="wrap">
+<div class="row">
+<div>
+<h2>Magazine or hardback</h2>
+<p>A magazine bends from cover to cover. A book opens on stiff boards, in a colour matched to your own cover or any you choose.</p>
+<p>Pick glossy or matte paper, and turn the rustle of the pages on or off. LuxFolio remembers how each one should look.</p>
+</div>
+<img src="hardback.jpg" width="1920" height="1200" loading="lazy" alt="A photo book called Shoreline, closed, shown as a hardback">
+</div>
+
+<div class="row flip">
+<img src="thumbnails.jpg" width="1920" height="1200" loading="lazy" alt="LuxFolio with small pictures of every page down the left side">
+<div>
+<h2>Easy to find your way back</h2>
+<p>Search the words, flick through small pictures of the pages, or zoom in to 400% and stay sharp.</p>
+<p>Bookmark a page, write yourself a note, and carry on where you left off. Give your favourites a star rating.</p>
+<p>Point LuxFolio at your PDF folders and it shelves everything in them, shows you where each one is kept, and finds the ones you have twice.</p>
+</div>
+</div>
+
+<div>
+<h2>Pages that do more than paper can</h2>
+<div class="three">
+<div><h3>360° panoramas</h3><p>Drag to look around, right there on the page, or fill the whole screen.</p></div>
+<div><h3>Video and slideshows</h3><p>Swap any picture for a clip or a set of photos. Your PDF itself is never changed.</p></div>
+<div><h3>Copies to share</h3><p>Save the finished book as one file. Whoever you send it to just opens it in Chrome or Edge.</p></div>
+</div>
+</div>
+</div>
+</section>
+
+<section id="privacy" class="wrap row">
+<h2>What you read stays on your computer</h2>
+<div>
+<p>There is no account and no upload. LuxFolio never sends your PDFs or notes anywhere, and works with the internet switched off. When you are online, the app only checks for a newer LuxFolio.</p>
+<p>Private reading leaves no trace of what you opened. Anything LuxFolio does remember, you can clear. The copies you share never contain your history, favourites or notes.</p>
+</div>
+</section>
+
+<section id="get">
+<div class="wrap row">
+<div>
+<h2>Get LuxFolio</h2>
+<p class="free">Free. If you enjoy it, you can <a href="https://ko-fi.com/scottmasterton">leave a tip on Ko-fi</a>.</p>
+<a class="button" href="app/">Open LuxFolio</a>
+<p class="small">Rather have a single file you can keep? <a href="LuxFolio%20Viewer.html" download="LuxFolio Viewer.html">Download LuxFolio as one file</a> (3 MB), move it out of Downloads into a folder of its own, and open it from there.</p>
+<p class="small">For Chrome or Edge on a Windows computer. The browser will ask before LuxFolio can look in your folders.</p>
+</div>
+<ol>
+<li>Open LuxFolio in Edge or Chrome.</li>
+<li>Click the install icon in the address bar. LuxFolio gets its own icon, and opens without the internet.</li>
+<li>Drop a PDF on it and turn the page.</li>
+</ol>
+</div>
+</section>
+</main>
+
+<footer class="wrap">
+<span>LuxFolio Viewer. Interactive Publications &amp; Flipbooks.</span>
+<span>Scott Masterton · <a href="https://github.com/scottmasterton/LuxFolio-Viewer/issues">Ask a question or report a problem</a> (needs a free GitHub account)</span>
+</footer>
+</body>
+</html>

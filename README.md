@@ -10,11 +10,13 @@ Read any PDF as a magazine or a book, with pages that really turn. It works offl
 
 ## Use it
 
+The easiest way is [the LuxFolio website](https://scottmasterton.github.io/LuxFolio-Viewer/): open it there, and install it as an app if you like. Or use the single file:
+
 1. Download [`dist/LuxFolio Viewer.html`](dist/LuxFolio%20Viewer.html).
 2. Move it out of Downloads, into a folder of its own, and open it from there in Chrome or Edge.
 3. Drop a PDF on it.
 
-Or put it on a web address and install it as an app: see [The web version](#the-web-version).
+For what the app adds, see [The web version](#the-web-version).
 
 ## What it does
 
@@ -81,7 +83,7 @@ The web version does not have this problem: choose **Allow on every visit** when
 
 ## The web version
 
-`docs` holds the same viewer for a web address. It can be installed as an app from Chrome or Edge, and opens without internet after the first visit. It only ever downloads LuxFolio itself: PDFs, notes and lists stay on the computer, as with the single file. The website that hosts it can see that a page was visited, as any website can.
+`docs` holds the website, and in `docs/app` the same viewer for a web address. It can be installed as an app from Chrome or Edge, and opens without internet after the first visit. It only ever downloads LuxFolio itself: PDFs, notes and lists stay on the computer, as with the single file. The website that hosts it can see that a page was visited, as any website can.
 
 A browser keeps separate details for each address, so the web version starts empty. Choose the same LuxFolio folder and PDF folders in **Settings** and your lists and notes come back.
 
@@ -99,7 +101,8 @@ Edit the files in `src`, then run `python build.py`, or double-click `build.bat`
 | `src/guide.html`, `src/guide.pdf` | The built-in guide. After changing the HTML, print it to `guide.pdf` from Chrome or Edge with background graphics on |
 | `vendor/` | PDF.js, its picture decoders and StPageFlip, as published. The build turns PDF.js into ordinary scripts, since a page opened from disk cannot start module workers, and changes two small functions in its worker (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)) |
 | `src/web/` | What the web version adds: installing it, and opening without internet |
-| `dist/`, `docs/` | The finished viewer, and the web version. Don't edit these by hand |
+| `src/web/site/` | The website: its page, pictures and lettering |
+| `dist/`, `docs/` | The finished viewer, and the website with the web version. Don't edit these by hand |
 | `tests/` | Tests of the finished viewer |
 | `VERSION` | The number shown at the bottom of Settings |
 
